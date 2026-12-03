@@ -33,10 +33,22 @@ pulse, sin, pwl, exp), E G F H (controlled sources, also `value=`, `poly(n)`,
 voltages `v(a)`, `v(a,b)` and currents `i(vname)`), T (ideal transmission
 line: `z0=`, `td=`), Y blocks from Touchstone files
 (`Yname p1 n1 p2 n2 ... file="x.s2p"`), D Q M (diode, bipolar, MOSFET level
-1), S (switch), X with `.subckt`, `.model`, `.param`, `.func`, `.include`.
-Analyses: `.op`, `.dc`, `.ac`, `.tran`, `.noise`, `.tf`. Values take SPICE
-suffixes (`k`, `meg`, `u`, `n`, `p`, `f`); `{...}` is an expression of the
-parameters.
+1), S (switch), N (a device of a compact model compiled from Verilog-A: an
+OSDI library loaded with `.osdi FILE`, whose modules are model types), X with
+`.subckt`, `.model`, `.param`, `.func`, `.include`, `.lib`, and
+`.if`/`.else`/`.endif`. Analyses: `.op`, `.dc`, `.ac`, `.tran`, `.noise`,
+`.tf`, `.sp`. Values take SPICE suffixes (`k`, `meg`, `u`, `n`, `p`, `f`);
+`{...}` is an expression of the parameters.
+
+S-parameters of a circuit: write its ports as voltage sources with
+`portnum N` (and `z0 R` when the reference is not 50 ohm) and add
+`.sp dec 20 10meg 10g`; the result has the signals `s11`, `s21`, ...:
+
+```spice
+V1 in 0 dc 0 portnum 1
+V2 out 0 dc 0 portnum 2
+.sp dec 20 10meg 10g
+```
 
 `.print`, `.plot`, `.save` or `.probe` name the signals to show
 (`.print ac v(out)`); without them gamma draws the node voltages of the
