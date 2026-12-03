@@ -111,7 +111,7 @@ enum Cmd {
     Run {
         /// Simulation name
         sim: String,
-        /// cpu, cuda:0, cuda:0,1
+        /// cpu, cuda:0, cuda:0,1, vulkan:0 or metal:0
         #[arg(long)]
         device: Option<String>,
         /// Remote host name
@@ -157,7 +157,7 @@ enum Cmd {
         /// Run the study and print a summary of its results
         #[arg(long)]
         run: bool,
-        /// Device of an atomsim run (cpu, cuda:0, auto); default: the study's own
+        /// Device of an atomsim run (cpu, cuda:0, vulkan:0, metal:0, auto); default: the study's own
         #[arg(long)]
         device: Option<String>,
         /// Print the summary of the latest run instead of what the study contains
@@ -215,7 +215,7 @@ enum WorkerCmd {
     Run {
         /// lightsim JSON spec
         spec: PathBuf,
-        /// cpu, cuda:0 or cuda:0,1
+        /// cpu, cuda:0, cuda:0,1, vulkan:0 or metal:0
         #[arg(long, default_value = "cpu")]
         device: String,
         /// Results file (default: results.json next to the spec)

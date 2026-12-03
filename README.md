@@ -88,8 +88,8 @@ The `gamma` program on its own (hub, CLI, MCP server, simulation worker) needs
 only Rust:
 
 ```bash
-cargo build --release -p gamma-cli          # target/release/gamma (CPU)
-scripts/build-cuda.sh                       # with NVIDIA GPU support (Linux, CUDA 13)
+cargo build --release -p gamma-cli          # target/release/gamma (CPU, and GPUs through Vulkan and Metal)
+scripts/build-cuda.sh                       # with NVIDIA GPUs through CUDA too (Linux, CUDA 13)
 cargo test --release --workspace            # unit and end-to-end tests
 ```
 

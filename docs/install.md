@@ -69,11 +69,21 @@ that the package manager handles updates.
 `<repository>` is the address the release is published at (not yet chosen;
 see [release.md](release.md)).
 
-### NVIDIA GPUs
+### GPUs
 
-The Linux packages contain the CUDA-enabled `gamma` program. It loads the
-NVIDIA driver at run time (CUDA 13, driver 580 or newer) and runs on the CPU
-when there is none. `gamma worker info` lists the GPUs it sees.
+Every build of gamma runs simulations on the GPU of the machine it is on
+through Vulkan (AMD, Intel and NVIDIA GPUs: `vulkan:0`) or Metal (Apple
+GPUs: `metal:0`). Nothing has to be installed for it beyond the GPU's own
+driver: the Vulkan loader is opened at run time, and a machine without a GPU
+runs on the CPU.
+
+The Linux packages also contain NVIDIA's own interface (`cuda:0`, and
+several cards for one run with `cuda:0,1`). It loads the NVIDIA driver at
+run time (CUDA 13, driver 580 or newer). A card it lists is not listed a
+second time through Vulkan.
+
+`gamma worker info` lists the devices a machine has, and the set-up view
+gives the estimated time of a simulation on each.
 
 ## GPU servers without a desktop
 
@@ -89,8 +99,8 @@ GTK 3 development packages; for NVIDIA GPUs CUDA 13 headers.
 
 ```bash
 git clone https://github.com/su3co/gamma && cd gamma
-cargo build --release -p gamma-cli                 # the gamma program (CPU)
-scripts/build-cuda.sh                              # the gamma program with CUDA (Linux)
+cargo build --release -p gamma-cli                 # the gamma program (CPU, GPUs through Vulkan and Metal)
+scripts/build-cuda.sh                              # the same with CUDA (Linux)
 scripts/package.sh                                 # the desktop app and installers for this platform
 packaging/linux/build.sh                           # Linux packages in a container (Docker)
 ```

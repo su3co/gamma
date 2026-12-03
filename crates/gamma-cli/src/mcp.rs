@@ -133,9 +133,9 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "sim_run",
-            description: "Start a simulation on a device: cpu, cuda:0, cuda:0,1 (this machine) or on a remote host (host + device). Returns the job; wait_s waits up to that many seconds for it to finish.",
+            description: "Start a simulation on a device: cpu, cuda:0, cuda:0,1, vulkan:0, metal:0 (this machine; the estimates of sim_setup name the devices it has) or on a remote host (host + device). Returns the job; wait_s waits up to that many seconds for it to finish.",
             schema: obj(
-                json!({"sim": s("simulation name"), "device": s("cpu | cuda:0 | cuda:0,1"), "host": s("remote host name"), "preview": b("run the coarse preview"), "wait_s": n("seconds to wait (0 = return at once)")}),
+                json!({"sim": s("simulation name"), "device": s("cpu | cuda:0 | cuda:0,1 | vulkan:0 | metal:0"), "host": s("remote host name"), "preview": b("run the coarse preview"), "wait_s": n("seconds to wait (0 = return at once)")}),
                 &["sim"],
             ),
         },
@@ -233,7 +233,7 @@ fn tools() -> Vec<Tool> {
             name: "study_run",
             description: "Run a study with its engine (when installed) and wait for it; returns the run id and a summary of the results as tables and plots (atomsim: frequencies, masses, capacitances, bias sweeps; electronsim: operating point, sweeps, frequency responses in dB, transients, noise). Fields of an atomsim run are kept as .npy and VTK files in the run's folder.",
             schema: obj(
-                json!({"name": s("study name"), "device": s("device of an atomsim run: cpu, cuda:0 or auto (default: the study's own)")}),
+                json!({"name": s("study name"), "device": s("device of an atomsim run: cpu, cuda:0, vulkan:0, metal:0 or auto (default: the study's own)")}),
                 &["name"],
             ),
         },

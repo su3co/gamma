@@ -48,10 +48,16 @@ multi-slab driver), `runner.rs` can use it for multi-GPU runs too.
 
 ## Testing on GPUs
 
-`scripts/gpu-test.sh` on a machine with NVIDIA GPUs (after
-`scripts/build-cuda.sh`) compares every GPU with the CPU on the fixture and
-measures throughput; `.github/workflows/gpu.yml` runs it on self-hosted
-runners once they exist. Results go to `docs/test-runs/`.
+`scripts/gpu-test.sh` on a machine with a GPU (after `cargo build --release
+-p gamma-cli`, or `scripts/build-cuda.sh` for CUDA) compares every GPU the
+worker lists with the CPU on the fixture and measures throughput on the MMI
+example; `.github/workflows/gpu.yml` runs it on self-hosted runners once
+they exist. Results go to `docs/test-runs/`.
+
+`GAMMA_TEST_DEVICE=vulkan:0 cargo test -p gamma-sim --features wgpu
+live_run_on_a_gpu` runs the live run (progress, field planes, results) on
+the named device against the CPU. Without the variable the test passes
+without running: a test run does not take a GPU by itself.
 
 ## Conventions
 

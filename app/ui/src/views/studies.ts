@@ -26,6 +26,8 @@ export class StudiesView {
   async load() {
     const c = await store.hub.get(store.p("/studies")).catch(() => null);
     const engines: any[] = c?.engines ?? [];
+    // the GPUs of the machine gamma runs on (cuda:0, vulkan:0, metal:0, ...)
+    const gpus: string[] = c?.gpus ?? [];
     const installed = (name: string) => engines.find((e) => e.engine === name)?.available;
     const items: HTMLElement[] = [];
     for (const k of c?.studies ?? []) {
@@ -40,7 +42,7 @@ export class StudiesView {
       const results = el("div");
       const can = installed(k.engine);
       const device = el("select", { class: "mono small", "aria-label": "Device", title: "Device of the run" },
-        el("option", { value: "" }, k.device ? `${k.device} (the study's own)` : "automatic"), ...["cpu", "auto", "cuda:0"].filter((d) => d !== k.device).map((d) => el("option", { value: d }, d)));
+        el("option", { value: "" }, k.device ? `${k.device} (the study's own)` : "automatic"), ...["cpu", "auto", ...gpus].filter((d) => d !== k.device).map((d) => el("option", { value: d }, d)));
       const run = el("button", { class: "link accent", disabled: !can, title: can ? "" : `${k.engine} is not installed` }, "Run");
       run.addEventListener("click", async () => {
         const t0 = Date.now();

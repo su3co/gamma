@@ -23,7 +23,8 @@ project's files and gamma's tools, and look at what you made.
    sources and monitors outside the region, spec against layout.
 5. `sim_setup` gives cells, steps, memory and time per device. Prefer
    `preview: true` or the CPU for small checks; state the estimate before a
-   long run; put long runs on a GPU (`device: cuda:0`) or a remote host
+   long run; put long runs on a GPU (a device `sim_setup` lists: `cuda:0`,
+   `vulkan:0`, `metal:0`) or a remote host
    (`remotes_list`, then `sim_run` with `host`).
 6. `results`: `overview`, `sparams`, `spectrum`, `field` (then `view_render`
    `field` to see the map), `decay`.

@@ -119,7 +119,7 @@ impl Hub {
             .iter()
             .map(|d| {
                 let mut d = d.clone();
-                if let Some(t) = tp.get(&d.name) {
+                if let Some(t) = tp.get(&d.throughput_key()) {
                     d.throughput = *t;
                 }
                 d
@@ -127,7 +127,7 @@ impl Hub {
             .collect()
     }
 
-    /// Record a measured throughput (cells/s) for a device name (moving average).
+    /// Record a measured throughput (cells/s) under a device's key (moving average).
     pub fn record_throughput(&self, device_name: &str, cells_per_s: f64) {
         if !(cells_per_s.is_finite() && cells_per_s > 0.0) {
             return;
@@ -153,6 +153,7 @@ impl Hub {
             "devices": self.devices(),
             "precision": gamma_sim::devices::precision(),
             "cuda": cfg!(feature = "cuda"),
+            "portable_gpu": cfg!(feature = "wgpu"),
             "jobs_active": self.jobs.active(),
             "platform": format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
             "recent": recent(),

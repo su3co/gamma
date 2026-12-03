@@ -55,7 +55,10 @@ The Results view (or `gamma results through --what sparams`) shows
 |S|² in dB over 1.50–1.60 µm, the values at 1550 nm, and |E|² in the core
 plane. On an Apple M1 Pro the preview (1.7 M cells) took 49 s and gave
 |S₂₁|² = |S₃₁|² = −3.13 dB, reflection −29.7 dB. The full mesh (4.6 M cells)
-is a GPU job: 17 s of solver time on one GB10 ([remote.md](remote.md)).
+is a GPU job. On the GPU of the machine gamma runs on (the set-up view lists
+it under "Run on") it takes 15 s on an integrated Radeon 8065S through
+Vulkan and 31 s on an M4 Pro through Metal; on a GPU server, 17 s of solver
+time on one GB10 ([remote.md](remote.md)).
 
 ## 5. Ask the agent
 

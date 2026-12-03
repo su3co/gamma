@@ -798,7 +798,7 @@ async fn sim_run(
                                     .devices
                                     .iter()
                                     .find(|d| d.id == j.device)
-                                    .map(|d| d.name.clone())
+                                    .map(|d| d.throughput_key())
                                     .unwrap_or(j.device.clone()),
                             };
                             h2.record_throughput(&key, r * 1e6);
@@ -1374,7 +1374,14 @@ async fn studies(State(hub): State<Hub>, Path(id): Path<String>) -> R<Json<Value
                 v
             })
             .collect();
-        Ok(json!({"studies": studies, "engines": engines}))
+        // the GPUs of this machine, for the device of an atomsim run
+        let gpus: Vec<String> = hub
+            .devices()
+            .into_iter()
+            .map(|d| d.id)
+            .filter(|id| id != "cpu")
+            .collect();
+        Ok(json!({"studies": studies, "engines": engines, "gpus": gpus}))
     })
     .await?;
     Ok(Json(v))

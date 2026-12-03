@@ -232,6 +232,11 @@ description, and the agent reads it with the `selection_get` tool.
 - **Local NVIDIA GPUs** (Linux) through `lightsim-cuda`, one or several GPUs
   per run (`cuda:0`, `cuda:0,1`), when gamma is built with the `cuda`
   feature.
+- **Local GPUs of AMD, Intel, NVIDIA and Apple** through `lightsim-wgpu`
+  (Vulkan and Metal, one GPU per run: `vulkan:0`, `metal:0`), in every
+  ordinary build (the `wgpu` feature of `gamma-cli`, on by default). The
+  drivers are opened at run time. A software rasteriser is not listed, nor
+  is a card a second time that CUDA already lists.
 - **Remote hosts over SSH.** `gamma remote add` records the host;
   `gamma remote install` copies the matching `gamma` program (Linux x86_64 or
   aarch64, CUDA build) to `~/.local/share/gamma/<version>/` on the host. Jobs

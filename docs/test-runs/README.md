@@ -15,3 +15,4 @@ lightsim's published history.
 | 2026-11-22 | Start-up time, one million polygons | [performance](2026-11-22-performance.md) |
 | 2026-11-22 | Claude Code driving gamma through MCP | [agent-mcp](2026-11-22-agent-mcp.md) |
 | 2026-11-23 | A project from a plain GDS through lightsim's layout layer; S-parameter files read by lightsim | [lightsim-layout-interop](2026-11-23-lightsim-layout-interop.md) |
+| 2026-12-03 | Radeon 8065S (Vulkan), M4 Pro (Metal), GB10 and RTX PRO 6000 (CUDA, Vulkan, two cards): the live run and the fixture against the CPU, the MMI example on each | [gpus-cuda-vulkan-metal](2026-12-03-gpus-cuda-vulkan-metal.md) |

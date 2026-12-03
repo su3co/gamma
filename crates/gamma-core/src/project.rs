@@ -82,7 +82,7 @@ pub struct SimCfg {
     /// Script that writes the spec.
     #[serde(default)]
     pub generator: Option<String>,
-    /// Default device (`cpu`, `cuda:0`, `remote:<name>/cuda:0`).
+    /// Default device (`cpu`, `cuda:0`, `vulkan:0`, `metal:0`, `remote:<name>/cuda:0`).
     #[serde(default)]
     pub device: Option<String>,
     #[serde(default)]
@@ -129,7 +129,7 @@ pub struct StudyCfg {
     /// Script that writes the file, run with the project interpreter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generator: Option<String>,
-    /// Default device of an atomsim study (`cpu`, `cuda:0`, `auto`).
+    /// Default device of an atomsim study (`cpu`, `cuda:0`, `vulkan:0`, `metal:0`, `auto`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]

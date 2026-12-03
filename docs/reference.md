@@ -53,7 +53,7 @@ gamma worker run <SPEC> [OPTIONS]
 | Argument | Meaning |
 |---|---|
 | `<SPEC>` | lightsim JSON spec |
-| `--device <DEVICE>` | cpu, cuda:0 or cuda:0,1 (default: `cpu`) |
+| `--device <DEVICE>` | cpu, cuda:0, cuda:0,1, vulkan:0 or metal:0 (default: `cpu`) |
 | `--out <OUT>` | Results file (default: results.json next to the spec) |
 | `--slice <SLICE>` | auto, none, or COMPONENT,AXIS,COORDINATE (default: `auto`) |
 | `--every <EVERY>` | Seconds between progress messages (default: `1`) |
@@ -153,7 +153,7 @@ gamma run <SIM> [OPTIONS]
 | Argument | Meaning |
 |---|---|
 | `<SIM>` | Simulation name |
-| `--device <DEVICE>` | cpu, cuda:0, cuda:0,1 |
+| `--device <DEVICE>` | cpu, cuda:0, cuda:0,1, vulkan:0 or metal:0 |
 | `--host <HOST>` | Remote host name |
 | `--preview` | Run the coarse preview variant |
 | `--detach` | Return at once instead of following the job |
@@ -214,7 +214,7 @@ gamma study [<NAME>] [OPTIONS]
 |---|---|
 | `<NAME>` | Study name (default: list the studies) |
 | `--run` | Run the study and print a summary of its results |
-| `--device <DEVICE>` | Device of an atomsim run (cpu, cuda:0, auto); default: the study's own |
+| `--device <DEVICE>` | Device of an atomsim run (cpu, cuda:0, vulkan:0, metal:0, auto); default: the study's own |
 | `--results` | Print the summary of the latest run instead of what the study contains |
 | `--field <FIELD>` | Cut a field of the latest atomsim run (u, modes, temperature, ...): its range on one plane |
 | `--cut <KEY=VALUE>` | With --field: key=value among index (a mode, from 0), part (magnitude, x, y, z, re, im), normal (x, y, z), position (node or element along the normal), run |
@@ -501,11 +501,11 @@ What a simulation describes as lightsim builds it: grid (cells, steps, time step
 
 ### `sim_run`
 
-Start a simulation on a device: cpu, cuda:0, cuda:0,1 (this machine) or on a remote host (host + device). Returns the job; wait_s waits up to that many seconds for it to finish.
+Start a simulation on a device: cpu, cuda:0, cuda:0,1, vulkan:0, metal:0 (this machine; the estimates of sim_setup name the devices it has) or on a remote host (host + device). Returns the job; wait_s waits up to that many seconds for it to finish.
 
 | Parameter | Type | Meaning |
 |---|---|---|
-| `device` | string | cpu \| cuda:0 \| cuda:0,1 |
+| `device` | string | cpu \| cuda:0 \| cuda:0,1 \| vulkan:0 \| metal:0 |
 | `host` | string | remote host name |
 | `preview` | boolean | run the coarse preview |
 | `sim` | string, required | simulation name |
@@ -649,7 +649,7 @@ Run a study with its engine (when installed) and wait for it; returns the run id
 
 | Parameter | Type | Meaning |
 |---|---|---|
-| `device` | string | device of an atomsim run: cpu, cuda:0 or auto (default: the study's own) |
+| `device` | string | device of an atomsim run: cpu, cuda:0, vulkan:0, metal:0 or auto (default: the study's own) |
 | `name` | string, required | study name |
 
 ### `study_results`

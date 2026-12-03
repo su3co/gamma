@@ -12,8 +12,11 @@ name = "gamma"
 path = "src/main.rs"
 
 [features]
-default = []
+# Vulkan and Metal GPUs are part of every ordinary build (no SDK is needed
+# to build, and nothing is opened on a machine without a GPU).
+default = ["wgpu"]
 cuda = ["gamma-sim/cuda", "gamma-hub/cuda"]
+wgpu = ["gamma-sim/wgpu", "gamma-hub/wgpu"]
 
 [dependencies]
 gamma-core.workspace = true

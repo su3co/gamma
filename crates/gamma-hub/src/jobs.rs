@@ -34,7 +34,7 @@ pub struct Job {
     pub project: String,
     pub sim: String,
     pub run_id: String,
-    /// `cpu`, `cuda:0`, ... on the target.
+    /// `cpu`, `cuda:0`, `vulkan:0`, `metal:0`, ... on the target.
     pub device: String,
     /// Remote host name, or `None` for this machine.
     pub host: Option<String>,

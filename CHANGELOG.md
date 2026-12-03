@@ -20,6 +20,17 @@ section is copied into the update feed and the release notes.
   the hub (`/api/p/{id}/studies/{name}/field`) and as the tool
   `study_field`, which answers an agent with the range of the values and
   where the largest is.
+- Simulations run on the GPU of the machine gamma is on, whatever its
+  make: AMD, Intel and NVIDIA GPUs through Vulkan (`vulkan:0`) and Apple
+  GPUs through Metal (`metal:0`), with the live view of the run, in every
+  ordinary build. The set-up view lists the device with its estimated time;
+  NVIDIA's own interface (`cuda:0`) stays the one a CUDA build lists for its
+  cards. On the MMI example (4.6 million cells) an integrated Radeon takes
+  15 s where its 32 CPU threads take 64 s, and an M4 Pro 31 s against 49 s.
+- The device of an atomsim study offers the GPUs of the machine.
+- Built with lightsim 0198ca27: a run split over several GPUs gives the
+  result of one where a polygon goes through the cut between them (it was
+  2e-3 off in the transmitted flux of a wire).
 - The workspace builds and passes its tests on Windows (a CI job).
 - `gamma engines`, `GET /api/engines` and the tool `engines_list`: every
   solver, the entry that runs it and whether its program is installed.

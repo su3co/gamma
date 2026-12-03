@@ -2,6 +2,25 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The interface a GPU without CUDA is reached through.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GpuApi {
+    /// AMD, Intel and NVIDIA GPUs (Linux, Windows).
+    Vulkan,
+    /// Apple GPUs.
+    Metal,
+}
+
+impl GpuApi {
+    pub fn name(self) -> &'static str {
+        match self {
+            GpuApi::Vulkan => "vulkan",
+            GpuApi::Metal => "metal",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Device {
@@ -9,6 +28,11 @@ pub enum Device {
     /// One or several NVIDIA GPUs of this machine.
     Cuda {
         gpus: Vec<usize>,
+    },
+    /// One GPU of this machine through Vulkan or Metal (`vulkan:0`, `metal:0`).
+    Portable {
+        api: GpuApi,
+        gpu: usize,
     },
 }
 
@@ -38,7 +62,22 @@ impl Device {
                 gpus: v.map_err(|_| anyhow::anyhow!("bad GPU list in '{s}'"))?,
             });
         }
-        anyhow::bail!("unknown device '{s}': use cpu, cuda, cuda:0, cuda:0,1 or cuda:all")
+        for api in [GpuApi::Vulkan, GpuApi::Metal] {
+            if let Some(rest) = s.strip_prefix(api.name()) {
+                let rest = rest.trim_start_matches(':');
+                let gpu = if rest.is_empty() {
+                    0
+                } else {
+                    rest.parse::<usize>().map_err(|_| {
+                        anyhow::anyhow!("bad GPU number in '{s}' (one GPU: {}:0)", api.name())
+                    })?
+                };
+                return Ok(Device::Portable { api, gpu });
+            }
+        }
+        anyhow::bail!(
+            "unknown device '{s}': use cpu, cuda, cuda:0, cuda:0,1, cuda:all, vulkan:0 or metal:0"
+        )
     }
 
     pub fn label(&self) -> String {
@@ -51,6 +90,7 @@ impl Device {
                     .collect::<Vec<_>>()
                     .join(",")
             ),
+            Device::Portable { api, gpu } => format!("{}:{gpu}", api.name()),
         }
     }
 }
@@ -67,6 +107,19 @@ pub struct DeviceInfo {
     pub throughput: f64,
 }
 
+impl DeviceInfo {
+    /// The name the measured throughput of the device is kept under: its
+    /// name, and for a GPU reached through Vulkan or Metal the interface too
+    /// (the CPU and the GPU of a Mac share a name, and a card NVIDIA's own
+    /// interface also reaches runs at another speed through Vulkan).
+    pub fn throughput_key(&self) -> String {
+        match self.id.split(':').next() {
+            Some(api @ ("vulkan" | "metal")) => format!("{api} {}", self.name),
+            _ => self.name.clone(),
+        }
+    }
+}
+
 pub fn cuda_count() -> usize {
     #[cfg(feature = "cuda")]
     {
@@ -75,6 +128,24 @@ pub fn cuda_count() -> usize {
     #[cfg(not(feature = "cuda"))]
     {
         0
+    }
+}
+
+/// The GPUs of this machine that Vulkan or Metal reach: `(id, name)`, in the
+/// order `vulkan:N` and `metal:N` count them. A software rasteriser is not
+/// a GPU and is left out (its number can still be named).
+pub fn portable_gpus() -> Vec<(String, String)> {
+    #[cfg(feature = "wgpu")]
+    {
+        lightsim_wgpu::gpu::all_devices()
+            .into_iter()
+            .filter(|d| d.kind != "CPU")
+            .map(|d| (d.id(), d.name))
+            .collect()
+    }
+    #[cfg(not(feature = "wgpu"))]
+    {
+        vec![]
     }
 }
 
@@ -88,7 +159,10 @@ fn cuda_info(i: usize) -> (String, Option<u64>) {
 
 /// Default single-precision throughput (cell updates per second) for a
 /// device name, from lightsim's benchmarks of a vacuum box with absorbing
-/// boundaries; dielectric structures and monitors cost 10-40 % more.
+/// boundaries; dielectric structures and monitors cost 10-40 % more. The
+/// Vulkan and Metal entries are the MMI example (4.6 million cells) on an
+/// integrated Radeon 8065S and on an M4 Pro. A finished run replaces the
+/// default with what it measured.
 pub fn default_throughput(name: &str, threads: usize) -> f64 {
     let n = name.to_ascii_lowercase();
     if n.contains("rtx pro 6000") {
@@ -101,6 +175,13 @@ pub fn default_throughput(name: &str, threads: usize) -> f64 {
         12e9
     } else if n.contains("rtx") || n.contains("geforce") || n.contains("nvidia") {
         6e9
+    } else if n.contains("radeon") {
+        2.7e9
+    } else if n.contains("apple") {
+        1.3e9
+    } else if threads == 0 {
+        // a GPU of another make
+        1e9
     } else {
         // CPU: about 14 Mcells/s per core on recent cores
         14e6 * threads.max(1) as f64
@@ -180,6 +261,21 @@ pub fn local_devices() -> Vec<DeviceInfo> {
             throughput: tp,
         });
     }
+    // a card CUDA lists is not listed a second time through Vulkan
+    let cuda = out.iter().any(|d| d.id.starts_with("cuda"));
+    for (id, name) in portable_gpus() {
+        if cuda && name.to_ascii_lowercase().contains("nvidia") {
+            continue;
+        }
+        let tp = default_throughput(&name, 0);
+        out.push(DeviceInfo {
+            id,
+            name,
+            memory: None,
+            threads: None,
+            throughput: tp,
+        });
+    }
     out
 }
 
@@ -202,7 +298,28 @@ mod tests {
             Device::Cuda { gpus: vec![0, 1] }
         );
         assert_eq!(Device::parse("cuda").unwrap().label(), "cuda:0");
+        assert_eq!(
+            Device::parse("metal:0").unwrap(),
+            Device::Portable {
+                api: GpuApi::Metal,
+                gpu: 0
+            }
+        );
+        assert_eq!(Device::parse("vulkan").unwrap().label(), "vulkan:0");
+        assert_eq!(Device::parse("vulkan:2").unwrap().label(), "vulkan:2");
+        assert!(Device::parse("vulkan:0,1").is_err());
         assert!(Device::parse("tpu").is_err());
+        // the CPU and the GPU of a Mac share a name: their measured speeds are kept apart
+        let named = |id: &str| DeviceInfo {
+            id: id.into(),
+            name: "Apple M4 Pro".into(),
+            memory: None,
+            threads: None,
+            throughput: 0.0,
+        };
+        assert_eq!(named("cpu").throughput_key(), "Apple M4 Pro");
+        assert_eq!(named("metal:0").throughput_key(), "metal Apple M4 Pro");
+        assert_eq!(named("cuda:1").throughput_key(), "Apple M4 Pro");
         assert!(!local_devices().is_empty());
     }
 }

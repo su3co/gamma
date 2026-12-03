@@ -13,7 +13,7 @@ name = "beam"
 engine = "atomsim"
 file = "studies/beam.json"
 generator = "studies/beam.py"   # optional: a script that writes the file
-device = "cpu"                  # cpu, cuda:0 or auto
+device = "cpu"                  # cpu, cuda:0, vulkan:0, metal:0 or auto
 ```
 
 The file holds a `model` and a `study`, in SI units (m, kg, s, V, K):
@@ -92,4 +92,5 @@ A run keeps `results.json` (scalars and small tables), `log.txt` and
 
 State the mesh and the expected run time before a large study; the CPU runs
 models of a few hundred thousand nodes in seconds to minutes, larger ones
-belong on a GPU (`device: cuda:0`).
+belong on a GPU (`device: auto` takes the one the machine has; `cuda:0`,
+`vulkan:0` and `metal:0` name it).

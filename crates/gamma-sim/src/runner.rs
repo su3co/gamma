@@ -145,6 +145,32 @@ pub fn run(
                 bail!("this gamma was built without CUDA; run on the CPU or on a remote GPU host")
             }
         }
+        Device::Portable { api, gpu } => {
+            #[cfg(feature = "wgpu")]
+            {
+                let plan = compile(sim, &CompileOptions::default())?;
+                emit(Msg::Plan {
+                    cells: plan.grid.num_cells(),
+                    steps: plan.nsteps,
+                    dt: plan.dt,
+                    memory_bytes: plan.memory_bytes() as u64,
+                    device: cfg.device.label(),
+                });
+                let api = match api {
+                    crate::devices::GpuApi::Vulkan => lightsim_wgpu::Api::Vulkan,
+                    crate::devices::GpuApi::Metal => lightsim_wgpu::Api::Metal,
+                };
+                let be = lightsim_wgpu::WgpuBackend::new(plan, api, *gpu)?;
+                drive(Box::new(be), sim, cfg, cancel, emit)
+            }
+            #[cfg(not(feature = "wgpu"))]
+            {
+                let _ = (api, gpu);
+                bail!(
+                    "this gamma was built without the Vulkan and Metal backend; run on the CPU or on a remote GPU host"
+                )
+            }
+        }
     }
 }
 
@@ -364,6 +390,73 @@ mod tests {
         }
         assert!(msgs.iter().any(|m| matches!(m, Msg::Slice(_))));
         assert!(msgs.iter().any(|m| matches!(m, Msg::Progress { .. })));
+    }
+
+    /// The live run on a GPU against the CPU. It runs on the device named by
+    /// `GAMMA_TEST_DEVICE` (`vulkan:0`, `metal:0`, `cuda:0`) and passes
+    /// without running when none is named: a test run must not take a GPU
+    /// that someone else is using.
+    #[test]
+    fn live_run_on_a_gpu_matches_the_cpu() {
+        let Ok(named) = std::env::var("GAMMA_TEST_DEVICE") else {
+            eprintln!("GAMMA_TEST_DEVICE is not set: skipping");
+            return;
+        };
+        let sim = crate::setup::tests::wire();
+        let mut msgs = vec![];
+        let cfg = RunConfig {
+            device: Device::parse(&named).unwrap(),
+            slice: Some(SliceRequest::default_for(&sim)),
+            every_s: 0.0,
+        };
+        let res = run(&sim, &cfg, Arc::new(AtomicBool::new(false)), &mut |m| {
+            msgs.push(m)
+        })
+        .unwrap();
+        let reference = lightsim_core::run_cpu(&sim).unwrap();
+        assert_eq!(res.stats.steps, reference.stats.steps);
+        eprintln!("ran on {}", res.stats.backend);
+        assert!(
+            res.stats
+                .backend
+                .starts_with(named.split(':').next().unwrap())
+        );
+        let a = &res.flux["through"];
+        let b = &reference.flux["through"];
+        // (single precision on both; the order of the sums differs)
+        let off = (a.iter().zip(b))
+            .map(|(x, y)| (x - y).abs() / y.abs().max(1e-30))
+            .fold(0.0, f64::max);
+        eprintln!("flux differs from the CPU by {off:.1e}");
+        assert!(off < 1e-3, "flux differs by {off:.1e}");
+        // the field plane streamed from the device is the CPU's
+        let last = |m: &[Msg]| {
+            m.iter().rev().find_map(|m| {
+                if let Msg::Slice(s) = m {
+                    Some(s.clone())
+                } else {
+                    None
+                }
+            })
+        };
+        let mut cpu_msgs = vec![];
+        let on_cpu = RunConfig {
+            device: Device::Cpu,
+            slice: Some(SliceRequest::default_for(&sim)),
+            every_s: 0.0,
+        };
+        run(&sim, &on_cpu, Arc::new(AtomicBool::new(false)), &mut |m| {
+            cpu_msgs.push(m)
+        })
+        .unwrap();
+        let (g, c) = (last(&msgs).unwrap(), last(&cpu_msgs).unwrap());
+        assert_eq!((g.step, g.dims), (c.step, c.dims));
+        assert!(
+            (g.max_abs - c.max_abs).abs() < 1e-3 * c.max_abs,
+            "largest field of the plane: {} on the device, {} on the CPU",
+            g.max_abs,
+            c.max_abs
+        );
     }
 
     #[test]
