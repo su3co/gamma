@@ -1047,12 +1047,10 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn engines_are_found_by_their_variable_and_run() {
-        // a stand-in program that writes what atomsim writes
-        if cfg!(windows) {
-            return;
-        }
+        // a stand-in program that writes what atomsim writes (a shell script)
         let dir = tempfile::tempdir().unwrap();
         let prog = dir.path().join("atomsim");
         std::fs::write(&prog, "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'atomsim 9.9.9'; exit 0; fi\nmkdir -p \"$4\" && echo '{\"mass\": 2.5, \"device\": \"'\"$6\"'\"}' > \"$4/meta.json\"\n").unwrap();

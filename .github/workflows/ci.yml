@@ -100,3 +100,21 @@ jobs:
           name: gamma-macos-arm64-unsigned
           path: target/release/bundle/dmg/*.dmg
           retention-days: 7
+
+  windows:
+    name: Windows build and tests
+    if: github.event_name != 'pull_request'
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
+      - uses: Swatinem/rust-cache@v2
+      - name: Interface and placeholder for the bundled program
+        shell: bash
+        run: |
+          (cd app/ui && npm ci && npm run build)
+          mkdir -p app/src-tauri/binaries
+          touch "app/src-tauri/binaries/gamma-$(rustc -vV | sed -n 's/^host: //p').exe"
+      - run: cargo test --release --workspace
