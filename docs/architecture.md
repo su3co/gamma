@@ -396,7 +396,7 @@ store them. SSH uses the person's own SSH configuration and keys.
 
 ## 10. Left out of the first release
 
-- Windows builds (code and packaging kept portable; no machine to test on).
+- A Windows installer (the workspace builds and its tests pass on Windows in CI; the installer and the updater there are configured but have not been run).
 - In-process engines for circuits and studies: gamma runs circuit documents
   through the lightsim program (`lightsim quantum run --stream`) and studies
   through the atomsim and electronsim programs, which keeps gamma buildable

@@ -13,6 +13,14 @@ section is copied into the update feed and the release notes.
   results to tables and plots (frequencies, capacitances, pull-in curves,
   probe responses; operating points, frequency responses, transients,
   noise). A study can have a generator script (`gamma build study:<name>`).
+- The fields an atomsim run keeps on its grid (displacement, mode shapes,
+  temperature, potential, pressure) are cut and drawn in the Studies view:
+  which field, which mode, which part of a vector and the plane. The same
+  cut from a terminal (`gamma study NAME --field F --cut key=value`), over
+  the hub (`/api/p/{id}/studies/{name}/field`) and as the tool
+  `study_field`, which answers an agent with the range of the values and
+  where the largest is.
+- The workspace builds and passes its tests on Windows (a CI job).
 - `gamma engines`, `GET /api/engines` and the tool `engines_list`: every
   solver, the entry that runs it and whether its program is installed.
 - Quantum circuits run through lightsim itself (`lightsim quantum`, part of

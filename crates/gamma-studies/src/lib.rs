@@ -414,6 +414,341 @@ pub fn read_npy(path: &Path) -> Result<(Vec<usize>, Vec<f64>)> {
 
 const AXES: [&str; 3] = ["x", "y", "z"];
 
+/// The shape of a `.npy` array and where its numbers start, from the head
+/// of the file.
+fn npy_header(path: &Path) -> Result<(Vec<usize>, u64)> {
+    use std::io::Read;
+    let mut head = vec![0u8; 4096];
+    let mut f = std::fs::File::open(path).with_context(|| format!("reading {}", path.display()))?;
+    let got = f.read(&mut head)?;
+    head.truncate(got);
+    if head.len() < 12 || &head[..6] != b"\x93NUMPY" {
+        bail!("{} is not a .npy file", path.display());
+    }
+    let (start, len) = if head[6] == 1 {
+        (10, u16::from_le_bytes([head[8], head[9]]) as usize)
+    } else {
+        (
+            12,
+            u32::from_le_bytes([head[8], head[9], head[10], head[11]]) as usize,
+        )
+    };
+    let text = String::from_utf8_lossy(head.get(start..start + len).context("long .npy header")?);
+    if !text.contains("'<f8'") || !text.contains("'fortran_order': False") {
+        bail!(
+            "{}: only little-endian float64 arrays in C order are read",
+            path.display()
+        );
+    }
+    let shape = text
+        .split("'shape': (")
+        .nth(1)
+        .and_then(|t| t.split(')').next())
+        .context("no shape in the .npy header")?
+        .split(',')
+        .filter_map(|t| t.trim().parse().ok())
+        .collect();
+    Ok((shape, (start + len) as u64))
+}
+
+/// A field that an atomsim study left on its grid: an array with one value,
+/// or one vector, per node or per element.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Field {
+    /// The array (the file is `fields/<name>.npy`).
+    pub name: String,
+    /// `nodes` or `elements`.
+    pub on: &'static str,
+    /// Fields in the array: the modes of a modal study, else one.
+    pub count: usize,
+    /// What can be drawn of it: `value`, or `magnitude x y z` of a vector,
+    /// with `re im` for a complex field.
+    pub parts: Vec<&'static str>,
+    pub unit: &'static str,
+    /// Nodes or elements along x, y and z.
+    pub size: [usize; 3],
+    #[serde(skip)]
+    components: usize,
+    #[serde(skip)]
+    complex: bool,
+}
+
+fn field_unit(name: &str) -> &'static str {
+    match name {
+        "u" | "displacement" | "u_re" | "u_im" => "m",
+        "temperature" => "K",
+        "potential" | "mode_potentials" | "phi" => "V",
+        "pressure" => "Pa",
+        "stress" | "von_mises" => "Pa",
+        // mode shapes of unit modal mass
+        "modes" => "1/sqrt(kg)",
+        _ => "",
+    }
+}
+
+/// The grid of a run (`fields/meta.json`): nodes along each axis and their
+/// coordinates.
+fn grid_of(fields: &Path) -> Result<([usize; 3], [Vec<f64>; 3])> {
+    let text = std::fs::read_to_string(fields.join("meta.json")).map_err(|_| {
+        anyhow::anyhow!("this run kept no fields on a grid (the runs of an atomsim study do)")
+    })?;
+    let meta: Value = serde_json::from_str(&text)?;
+    let g = &meta["grid"];
+    let coords = |k: &str| {
+        numbers(&g[k]).with_context(|| format!("the grid of the run has no {k} coordinates"))
+    };
+    let xyz = [coords("x")?, coords("y")?, coords("z")?];
+    Ok(([xyz[0].len(), xyz[1].len(), xyz[2].len()], xyz))
+}
+
+/// How an array lies on the grid: fields in it, whether on nodes, vector
+/// components, complex.
+fn lay(shape: &[usize], nodes: [usize; 3]) -> Option<(usize, bool, usize, bool)> {
+    let elements = [
+        nodes[0].checked_sub(1)?,
+        nodes[1].checked_sub(1)?,
+        nodes[2].checked_sub(1)?,
+    ];
+    for lead in 0..=1usize {
+        if shape.len() < lead + 3 {
+            continue;
+        }
+        let on_nodes = if shape[lead..lead + 3] == nodes {
+            true
+        } else if shape[lead..lead + 3] == elements {
+            false
+        } else {
+            continue;
+        };
+        let count = if lead == 1 { shape[0] } else { 1 };
+        // what follows the grid: nothing, the components of a vector, real and imaginary parts
+        let (components, complex) = match shape[lead + 3..] {
+            [] => (1, false),
+            [3] => (3, false),
+            [2] => (1, true),
+            [3, 2] => (3, true),
+            _ => continue,
+        };
+        return Some((count, on_nodes, components, complex));
+    }
+    None
+}
+
+/// The fields of a run of an atomsim study (`run` is the folder of the run).
+pub fn fields(run: &Path) -> Vec<Field> {
+    let dir = run.join("fields");
+    let Ok((nodes, _)) = grid_of(&dir) else {
+        return vec![];
+    };
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .map(|r| {
+            r.flatten()
+                .filter_map(|e| {
+                    e.file_name()
+                        .to_str()
+                        .and_then(|n| n.strip_suffix(".npy"))
+                        .map(str::to_string)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    let mut out = vec![];
+    for name in names {
+        let Ok((shape, _)) = npy_header(&dir.join(format!("{name}.npy"))) else {
+            continue;
+        };
+        let Some((count, on_nodes, components, complex)) = lay(&shape, nodes) else {
+            continue;
+        };
+        let mut parts: Vec<&'static str> = if components == 3 {
+            vec!["magnitude", "x", "y", "z"]
+        } else {
+            vec!["value"]
+        };
+        if complex {
+            parts = if components == 3 {
+                vec!["magnitude", "x", "y", "z"]
+            } else {
+                vec!["magnitude", "re", "im"]
+            };
+        }
+        let size = if on_nodes {
+            nodes
+        } else {
+            [nodes[0] - 1, nodes[1] - 1, nodes[2] - 1]
+        };
+        out.push(Field {
+            unit: field_unit(&name),
+            name,
+            on: if on_nodes { "nodes" } else { "elements" },
+            count,
+            parts,
+            size,
+            components,
+            complex,
+        });
+    }
+    out
+}
+
+/// One plane of a field: the values on a cut normal to `normal` (`x`, `y`
+/// or `z`) through node or element `position` (the middle when not given),
+/// of field `index` of the array (a mode), reduced to one number per point
+/// by `part` (see [`Field::parts`]). Points outside the structure are
+/// `null`. The document holds the two in-plane axes with their coordinates
+/// (`u`, `v`), `values[v][u]`, the range and where the largest magnitude is.
+pub fn field_slice(
+    run: &Path,
+    name: &str,
+    index: usize,
+    part: Option<&str>,
+    normal: &str,
+    position: Option<usize>,
+) -> Result<Value> {
+    use std::io::{Read, Seek, SeekFrom};
+    let dir = run.join("fields");
+    let (nodes, xyz) = grid_of(&dir)?;
+    let all = fields(run);
+    let field = all.iter().find(|f| f.name == name).with_context(|| {
+        format!(
+            "the run has no field {name:?}; its fields are {}",
+            all.iter()
+                .map(|f| f.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    })?;
+    if index >= field.count {
+        bail!(
+            "{name} holds {} fields: there is no number {index}",
+            field.count
+        );
+    }
+    let part = part.unwrap_or(field.parts[0]);
+    if !field.parts.contains(&part) {
+        bail!("{name} is drawn as one of: {}", field.parts.join(", "));
+    }
+    let a = AXES
+        .iter()
+        .position(|x| *x == normal)
+        .context("the normal of a cut is x, y or z")?;
+    let size = field.size;
+    let k = position.unwrap_or(size[a] / 2);
+    if k >= size[a] {
+        bail!(
+            "{name} has {} {} along {normal}: there is no number {k}",
+            size[a],
+            field.on
+        );
+    }
+    // one field of the array: nx * ny * nz points of `per` numbers each
+    let per = field.components * if field.complex { 2 } else { 1 };
+    let points = size[0] * size[1] * size[2];
+    let path = dir.join(format!("{name}.npy"));
+    let (_, start) = npy_header(&path)?;
+    let mut f = std::fs::File::open(&path)?;
+    f.seek(SeekFrom::Start(start + (index * points * per * 8) as u64))?;
+    let mut bytes = vec![0u8; points * per * 8];
+    f.read_exact(&mut bytes)
+        .with_context(|| format!("{} is shorter than its shape says", path.display()))?;
+    let number =
+        |i: usize| f64::from_le_bytes(bytes[8 * i..8 * i + 8].try_into().expect("eight bytes"));
+    // the value drawn at one point
+    let value = |p: usize| -> f64 {
+        let c = |j: usize| -> (f64, f64) {
+            if field.complex {
+                (number(p * per + 2 * j), number(p * per + 2 * j + 1))
+            } else {
+                (number(p * per + j), 0.0)
+            }
+        };
+        match (part, field.components) {
+            ("value", _) => c(0).0,
+            ("re", _) => c(0).0,
+            ("im", _) => c(0).1,
+            ("magnitude", n) => (0..n)
+                .map(|j| c(j).0 * c(j).0 + c(j).1 * c(j).1)
+                .sum::<f64>()
+                .sqrt(),
+            (axis, _) => {
+                let j = AXES.iter().position(|x| *x == axis).unwrap_or(0);
+                if field.complex {
+                    (c(j).0 * c(j).0 + c(j).1 * c(j).1).sqrt()
+                } else {
+                    c(j).0
+                }
+            }
+        }
+    };
+    // where the structure is: the fill of the elements (a node is inside when an element at it holds material)
+    let fill: Option<Vec<f64>> = read_npy(&dir.join("fill.npy"))
+        .ok()
+        .and_then(|(shape, v)| (shape == [nodes[0] - 1, nodes[1] - 1, nodes[2] - 1]).then_some(v));
+    let ne = [nodes[0] - 1, nodes[1] - 1, nodes[2] - 1];
+    let inside = |i: [usize; 3]| -> bool {
+        let Some(fill) = &fill else {
+            return true;
+        };
+        let filled = |e: [usize; 3]| fill[(e[0] * ne[1] + e[1]) * ne[2] + e[2]] > 0.0;
+        if field.on == "elements" {
+            return filled(i);
+        }
+        // the up to eight elements at a node
+        let span = |d: usize| (i[d].saturating_sub(1)..=i[d].min(ne[d] - 1)).collect::<Vec<_>>();
+        span(0).iter().any(|&x| {
+            span(1)
+                .iter()
+                .any(|&y| span(2).iter().any(|&z| filled([x, y, z])))
+        })
+    };
+    // coordinates along an axis: the nodes, or the centres of the elements
+    let coords = |d: usize| -> Vec<f64> {
+        if field.on == "nodes" {
+            xyz[d].clone()
+        } else {
+            xyz[d].windows(2).map(|w| 0.5 * (w[0] + w[1])).collect()
+        }
+    };
+    let (ua, va) = match a {
+        0 => (1, 2),
+        1 => (0, 2),
+        _ => (0, 1),
+    };
+    let (mut lo, mut hi, mut peak) = (f64::INFINITY, f64::NEG_INFINITY, (0.0f64, [0usize; 2]));
+    let mut rows = Vec::with_capacity(size[va]);
+    for v in 0..size[va] {
+        let mut row = Vec::with_capacity(size[ua]);
+        for u in 0..size[ua] {
+            let mut i = [0usize; 3];
+            i[a] = k;
+            i[ua] = u;
+            i[va] = v;
+            if !inside(i) {
+                row.push(Value::Null);
+                continue;
+            }
+            let x = value((i[0] * size[1] + i[1]) * size[2] + i[2]);
+            lo = lo.min(x);
+            hi = hi.max(x);
+            if x.abs() >= peak.0 {
+                peak = (x.abs(), [u, v]);
+            }
+            row.push(json!(x));
+        }
+        rows.push(Value::Array(row));
+    }
+    let (cu, cv) = (coords(ua), coords(va));
+    let empty = !lo.is_finite();
+    Ok(json!({
+        "field": name, "index": index, "count": field.count, "part": part, "parts": field.parts, "unit": field.unit, "on": field.on,
+        "normal": normal, "position": k, "positions": size[a], "at": coords(a)[k],
+        "axes": [AXES[ua], AXES[va]], "u": cu, "v": cv, "values": rows,
+        "min": if empty { Value::Null } else { json!(lo) }, "max": if empty { Value::Null } else { json!(hi) },
+        "peak": if empty { Value::Null } else { json!({"value": peak.0, AXES[ua]: cu[peak.1[0]], AXES[va]: cv[peak.1[1]]}) },
+    }))
+}
+
 /// Plots of the small arrays of a run that are curves, not fields: the
 /// response at each probe of a harmonic or transient study, the admittance
 /// of a piezoelectric one.
@@ -1071,5 +1406,120 @@ mod tests {
         assert!(dir.path().join("run").join("log.txt").is_file());
         assert!(dir.path().join("run").join("results.json").is_file());
         assert!(Kind::parse("spice").is_err());
+    }
+
+    #[test]
+    fn fields_of_a_run_are_listed_and_cut() {
+        // a grid of 3 x 4 x 2 nodes (2 x 3 x 1 elements), one element empty
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("fields");
+        std::fs::create_dir_all(&f).unwrap();
+        std::fs::write(f.join("meta.json"), r#"{"grid": {"nodes": [3, 4, 2], "elements": [2, 3, 1], "x": [0, 1e-6, 2e-6], "y": [0, 1e-6, 2e-6, 3e-6], "z": [0, 5e-7]}, "mass": 1.0}"#).unwrap();
+        // the element at (1, 2, 0) holds no material
+        let fill: Vec<f64> = (0..6).map(|e| if e == 5 { 0.0 } else { 1.0 }).collect();
+        write_npy(&f.join("fill.npy"), &[2, 3, 1], &fill);
+        // a displacement u = (x index, 10 y index, 100 z index) and two modes: the second is twice the first
+        let node = |i: usize| [(i / 8) as f64, ((i / 2) % 4) as f64, (i % 2) as f64];
+        let u: Vec<f64> = (0..24)
+            .flat_map(|i| [node(i)[0], 10.0 * node(i)[1], 100.0 * node(i)[2]])
+            .collect();
+        write_npy(&f.join("u.npy"), &[3, 4, 2, 3], &u);
+        let modes: Vec<f64> = u
+            .iter()
+            .copied()
+            .chain(u.iter().map(|x| -2.0 * x))
+            .collect();
+        write_npy(&f.join("modes.npy"), &[2, 3, 4, 2, 3], &modes);
+        // a complex pressure on the nodes, and a curve that is no field
+        let p: Vec<f64> = (0..24)
+            .flat_map(|i| [3.0 * i as f64, 4.0 * i as f64])
+            .collect();
+        write_npy(&f.join("pressure.npy"), &[3, 4, 2, 2], &p);
+        write_npy(&f.join("time.npy"), &[7], &[0.0; 7]);
+
+        let all = fields(d.path());
+        let names: Vec<&str> = all.iter().map(|x| x.name.as_str()).collect();
+        assert_eq!(names, ["fill", "modes", "pressure", "u"]);
+        let by = |n: &str| all.iter().find(|x| x.name == n).unwrap();
+        assert_eq!(
+            (by("fill").on, by("fill").size, by("fill").parts.clone()),
+            ("elements", [2, 3, 1], vec!["value"])
+        );
+        assert_eq!(
+            (by("modes").count, by("modes").on, by("modes").parts.clone()),
+            (2, "nodes", vec!["magnitude", "x", "y", "z"])
+        );
+        assert_eq!(
+            (
+                by("pressure").parts.clone(),
+                by("pressure").unit,
+                by("u").unit
+            ),
+            (vec!["magnitude", "re", "im"], "Pa", "m")
+        );
+
+        // the top plane of the displacement, its y component: 10 times the y index, x along u
+        let s = field_slice(d.path(), "u", 0, Some("y"), "z", Some(1)).unwrap();
+        assert_eq!(
+            (s["axes"].clone(), s["at"].as_f64(), s["positions"].as_u64()),
+            (json!(["x", "y"]), Some(5e-7), Some(2))
+        );
+        assert_eq!(s["u"].as_array().unwrap().len(), 3);
+        assert_eq!(s["values"][2], json!([20.0, 20.0, 20.0]));
+        // the node at the far corner touches only the empty element: outside the structure
+        assert_eq!(s["values"][3], json!([30.0, 30.0, null]));
+        assert_eq!(
+            (s["min"].as_f64(), s["max"].as_f64()),
+            (Some(0.0), Some(30.0))
+        );
+        // the magnitude by default, and where it is largest
+        let s = field_slice(d.path(), "u", 0, None, "z", Some(1)).unwrap();
+        assert_eq!(s["part"], "magnitude");
+        assert!((s["max"].as_f64().unwrap() - (1.0f64 + 900.0 + 10000.0).sqrt()).abs() < 1e-9);
+        assert_eq!(
+            (s["peak"]["x"].as_f64(), s["peak"]["y"].as_f64()),
+            (Some(1e-6), Some(3e-6))
+        );
+        // the second mode, cut normal to x in the middle
+        let s = field_slice(d.path(), "modes", 1, Some("x"), "x", None).unwrap();
+        assert_eq!(
+            (s["position"].as_u64(), s["axes"].clone()),
+            (Some(1), json!(["y", "z"]))
+        );
+        assert_eq!(s["values"][0][0], json!(-2.0));
+        // a complex field: magnitude 5 i, real part 3 i
+        let s = field_slice(d.path(), "pressure", 0, None, "y", Some(0)).unwrap();
+        assert_eq!(s["values"][1][2], json!(5.0 * 17.0));
+        let s = field_slice(d.path(), "pressure", 0, Some("re"), "y", Some(0)).unwrap();
+        assert_eq!(s["values"][1][2], json!(3.0 * 17.0));
+        // an element field: the empty element is outside
+        let s = field_slice(d.path(), "fill", 0, None, "z", None).unwrap();
+        assert_eq!(
+            (s["on"].clone(), s["values"][2].clone()),
+            (json!("elements"), json!([1.0, null]))
+        );
+        assert_eq!(s["u"], json!([5e-7, 1.5e-6]));
+        // what is asked for and is not there
+        for (name, index, part, normal, position, says) in [
+            (
+                "stress",
+                0,
+                None,
+                "z",
+                None,
+                "no field \"stress\"; its fields are fill, modes, pressure, u",
+            ),
+            ("modes", 2, None, "z", None, "holds 2 fields"),
+            ("u", 0, Some("re"), "z", None, "magnitude, x, y, z"),
+            ("u", 0, None, "w", None, "x, y or z"),
+            ("u", 0, None, "z", Some(2), "there is no number 2"),
+        ] {
+            let e = field_slice(d.path(), name, index, part, normal, position)
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains(says), "{e}");
+        }
+        // a run without fields (an electronsim study) has none
+        assert!(fields(&d.path().join("elsewhere")).is_empty());
     }
 }

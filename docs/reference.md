@@ -216,6 +216,8 @@ gamma study [<NAME>] [OPTIONS]
 | `--run` | Run the study and print a summary of its results |
 | `--device <DEVICE>` | Device of an atomsim run (cpu, cuda:0, auto); default: the study's own |
 | `--results` | Print the summary of the latest run instead of what the study contains |
+| `--field <FIELD>` | Cut a field of the latest atomsim run (u, modes, temperature, ...): its range on one plane |
+| `--cut <KEY=VALUE>` | With --field: key=value among index (a mode, from 0), part (magnitude, x, y, z, re, im), normal (x, y, z), position (node or element along the normal), run |
 
 ### `gamma view`
 
@@ -368,7 +370,7 @@ gamma stop
 
 ## MCP tools
 
-`gamma mcp` serves 36 tools to an agent over standard input and output (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it makes them. Lengths are in µm unless a description says otherwise.
+`gamma mcp` serves 37 tools to an agent over standard input and output (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it makes them. Lengths are in µm unless a description says otherwise.
 
 ### `project_info`
 
@@ -658,6 +660,21 @@ Results of a study's run (the latest by default), summarised as tables and plots
 |---|---|---|
 | `name` | string, required | study name |
 | `run` | string | run id (default: the latest) |
+
+### `study_field`
+
+One plane of a field that an atomsim run kept on its grid (the `fields` of study_results list them: displacement u, mode shapes, temperature, potential, pressure, fill, material). Returns the plane's axes and extent, the range of the values and where the largest magnitude is; with values=true also the values themselves (values[v][u], null outside the structure). `index` picks a mode, `part` one of the field's parts (magnitude, x, y, z, re, im), `normal` the axis the cut is normal to and `position` the node or element along it (default: the middle).
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `field` | string, required | field name, as listed in the fields of study_results |
+| `index` | integer | which field of the array (a mode), from 0 |
+| `name` | string, required | study name |
+| `normal` | string | x, y or z (default z) |
+| `part` | string | magnitude, x, y, z, re, im or value |
+| `position` | integer | node or element along the normal (default: the middle) |
+| `run` | string | run id (default: the latest) |
+| `values` | boolean | include the values of the plane |
 
 ### `circuit_list`
 

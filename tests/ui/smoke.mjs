@@ -40,11 +40,19 @@ if (sims.length) {
 // the studies whose engine is installed here (atomsim, electronsim), so their results are drawn too
 const studies = await api(`/api/p/${opened.id}/studies`);
 const studyRuns = [];
+let withFields = 0;
 for (const s of studies.studies ?? []) {
   if (!studies.engines.find((e) => e.engine === s.engine)?.available) continue;
   const r = await api(`/api/p/${opened.id}/studies/${s.name}/run`, {});
   if (r.error) throw new Error(`study ${s.name}: ${r.error}`);
   studyRuns.push(`${s.name} (${s.engine}) ${r.info.seconds.toFixed(2)} s`);
+  // a run that kept fields on its grid (atomsim): one cut through the first of them answers with a range
+  if (r.fields?.length) {
+    withFields += 1;
+    const f = r.fields.find((x) => !["fill", "material"].includes(x.name)) ?? r.fields[0];
+    const cut = await api(`/api/p/${opened.id}/studies/${s.name}/field?field=${f.name}`);
+    if (cut.error || cut.values?.length !== cut.v?.length) throw new Error(`study ${s.name}: the cut through ${f.name} failed (${cut.error ?? "shape"})`);
+  }
 }
 
 await api(`/api/p/${opened.id}/checkpoints`, { message: "First run of the fixture" });
@@ -85,6 +93,8 @@ for (const theme of ["dark", "light"]) {
   for (const s of studies.studies ?? []) if (!listed.includes(s.name)) { failed = true; console.log(`FAIL ${theme}: study ${s.name} is not listed (${listed.join(", ")})`); }
   const figures = await page.$$eval(".page .figure", (f) => f.length);
   if (studyRuns.length && !figures) { failed = true; console.log(`FAIL ${theme}: the studies ran but no result is drawn`); }
+  const maps = await page.$$eval('canvas[aria-label^="Fields of"]', (cs) => cs.map((c) => c.parentElement?.querySelector(".cap span")?.textContent ?? ""));
+  if (withFields && (maps.length !== withFields || maps.some((t) => !/ to |outside the structure/.test(t)))) { failed = true; console.log(`FAIL ${theme}: ${withFields} runs kept fields but their cuts are not drawn (${JSON.stringify(maps)})`); }
   // select a port from the tree and check the inspector follows
   if ((await page.$("nav.tree >> text=o1")) !== null) {
     await page.keyboard.press("1");

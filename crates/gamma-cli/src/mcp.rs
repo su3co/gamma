@@ -246,6 +246,14 @@ fn tools() -> Vec<Tool> {
             ),
         },
         Tool {
+            name: "study_field",
+            description: "One plane of a field that an atomsim run kept on its grid (the `fields` of study_results list them: displacement u, mode shapes, temperature, potential, pressure, fill, material). Returns the plane's axes and extent, the range of the values and where the largest magnitude is; with values=true also the values themselves (values[v][u], null outside the structure). `index` picks a mode, `part` one of the field's parts (magnitude, x, y, z, re, im), `normal` the axis the cut is normal to and `position` the node or element along it (default: the middle).",
+            schema: obj(
+                json!({"name": s("study name"), "field": s("field name, as listed in the fields of study_results"), "index": json!({"type": "integer", "description": "which field of the array (a mode), from 0"}), "part": s("magnitude, x, y, z, re, im or value"), "normal": s("x, y or z (default z)"), "position": json!({"type": "integer", "description": "node or element along the normal (default: the middle)"}), "run": s("run id (default: the latest)"), "values": json!({"type": "boolean", "description": "include the values of the plane"})}),
+                &["name", "field"],
+            ),
+        },
+        Tool {
             name: "circuit_list",
             description: "Quantum circuits of the project (run by lightsim's quantum engine) and whether the engine is installed.",
             schema: obj(json!({}), &[]),
@@ -501,6 +509,22 @@ impl Server {
             "study_view" => jtext(&c.get(&self.p(&format!("/studies/{}", enc(args["name"].as_str().context("name required")?))))?),
             "study_run" => jtext(&c.post(&self.p(&format!("/studies/{}/run", enc(args["name"].as_str().context("name required")?))), match args["device"].as_str() { Some(d) => json!({"device": d}), None => json!({}) })?),
             "study_results" => jtext(&c.get(&self.p(&format!("/studies/{}/results?{}", enc(args["name"].as_str().context("name required")?), q(args, &["run"]))))?),
+            "study_field" => {
+                let mut v = c.get(&self.p(&format!("/studies/{}/field?{}", enc(args["name"].as_str().context("name required")?), q(args, &["field", "index", "part", "normal", "position", "run"]))))?;
+                if args["values"] != true {
+                    // the plane as numbers is long: its size and extent instead
+                    let (nu, nv) = (v["u"].as_array().map(|a| a.len()).unwrap_or(0), v["v"].as_array().map(|a| a.len()).unwrap_or(0));
+                    let ends = |a: &Value| json!([a.as_array().and_then(|x| x.first()).cloned(), a.as_array().and_then(|x| x.last()).cloned()]);
+                    let (eu, ev) = (ends(&v["u"]), ends(&v["v"]));
+                    if let Some(o) = v.as_object_mut() {
+                        o.remove("values");
+                        o.insert("u".into(), eu);
+                        o.insert("v".into(), ev);
+                        o.insert("points".into(), json!([nu, nv]));
+                    }
+                }
+                jtext(&v)
+            }
             "circuit_list" => jtext(&c.get(&self.p("/circuits"))?),
             "circuit_view" => jtext(&c.get(&self.p(&format!("/circuits/{}", enc(args["name"].as_str().context("name required")?))))?),
             "circuit_run" => jtext(&c.post(&self.p(&format!("/circuits/{}/run", enc(args["name"].as_str().context("name required")?))), json!({}))?),

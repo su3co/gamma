@@ -177,7 +177,8 @@ pub fn router(hub: Hub) -> Router {
         .route("/api/p/{id}/studies", get(studies))
         .route("/api/p/{id}/studies/{name}", get(study))
         .route("/api/p/{id}/studies/{name}/run", post(study_run))
-        .route("/api/p/{id}/studies/{name}/results", get(study_results));
+        .route("/api/p/{id}/studies/{name}/results", get(study_results))
+        .route("/api/p/{id}/studies/{name}/field", get(study_field));
     let mut app = api.with_state(hub.clone());
     if let Some(dir) = &hub.ui_dir {
         app = app.fallback_service(
@@ -1460,17 +1461,19 @@ async fn study_run(
         let summary = gamma_studies::summarize(kind, &result, Some(&dir));
         let info = json!({"id": r2, "study": n2, "engine": kind.name(), "engine_version": engine.version(), "status": "done", "device": result["device"].as_str().map(|d| d.to_string()).or(d2), "finished": crate::events::now(), "seconds": t0.elapsed().as_secs_f64()});
         gamma_core::fsutil::atomic_write(&dir.join("run.json"), serde_json::to_string_pretty(&info)?.as_bytes())?;
-        Ok((summary, info))
+        Ok((summary, info, gamma_studies::fields(&dir)))
     })
     .await;
     match res {
-        Ok((summary, info)) => {
+        Ok((summary, info, fields)) => {
             ps.log.push(
                 &a,
                 "study.done",
                 json!({"study": name, "run": run, "status": "done", "seconds": info["seconds"]}),
             );
-            Ok(Json(json!({"run": run, "info": info, "summary": summary})))
+            Ok(Json(
+                json!({"run": run, "info": info, "summary": summary, "fields": fields}),
+            ))
         }
         Err(e) => {
             ps.log.push(
@@ -1537,6 +1540,56 @@ async fn study_results(
         "run": run,
         "info": read("run.json").unwrap_or(Value::Null),
         "summary": gamma_studies::summarize(kind, &result, Some(&dir)),
+        "fields": gamma_studies::fields(&dir),
         "files": files,
     })))
+}
+
+/// One plane of a field of an atomsim study: `field` (a name of the
+/// `fields` of the results), `index` (a mode), `part`, the `normal` of the
+/// cut and its `position`; the last run unless `run` names one.
+async fn study_field(
+    State(hub): State<Hub>,
+    Path((id, name)): Path<(String, String)>,
+    Query(q): Q,
+) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    let p = ps.snapshot();
+    p.study(&name)?;
+    let runs = study_runs(&p.root, &name);
+    let run = match q.get("run") {
+        Some(r) if runs.contains(r) => r.clone(),
+        Some(r) => return Err(bad(format!("no run {r} of study {name}"))),
+        None => runs
+            .last()
+            .cloned()
+            .ok_or_else(|| bad(format!("study {name} has not run")))?,
+    };
+    let dir = p
+        .root
+        .join("results")
+        .join("studies")
+        .join(&name)
+        .join(&run);
+    let number = |key: &str| -> R<Option<usize>> {
+        q.get(key)
+            .map(|v| {
+                v.parse()
+                    .map_err(|_| bad(format!("{key} is a whole number")))
+            })
+            .transpose()
+    };
+    let field = q
+        .get("field")
+        .ok_or_else(|| bad("field names the array to cut".to_string()))?;
+    let slice = gamma_studies::field_slice(
+        &dir,
+        field,
+        number("index")?.unwrap_or(0),
+        q.get("part").map(String::as_str),
+        q.get("normal").map(String::as_str).unwrap_or("z"),
+        number("position")?,
+    )
+    .map_err(|e| bad(format!("{e:#}")))?;
+    Ok(Json(slice))
 }

@@ -163,6 +163,12 @@ enum Cmd {
         /// Print the summary of the latest run instead of what the study contains
         #[arg(long)]
         results: bool,
+        /// Cut a field of the latest atomsim run (u, modes, temperature, ...): its range on one plane
+        #[arg(long)]
+        field: Option<String>,
+        /// With --field: key=value among index (a mode, from 0), part (magnitude, x, y, z, re, im), normal (x, y, z), position (node or element along the normal), run
+        #[arg(long = "cut", value_name = "KEY=VALUE")]
+        cut: Vec<String>,
     },
     /// Render a viewer to PNG: gamma view layout -o out.png [key=value ...]
     View {
@@ -814,10 +820,60 @@ fn project_command(cli: &Cli) -> Result<()> {
             });
         }
         Cmd::Study {
+            name: Some(n),
+            field: Some(field),
+            cut,
+            ..
+        } => {
+            let mut q = format!("field={}", enc(field));
+            for kv in cut {
+                let (k, v) = kv
+                    .split_once('=')
+                    .with_context(|| format!("'{kv}' should be key=value"))?;
+                q += &format!("&{}={}", enc(k), enc(v));
+            }
+            let v = c.get(&p(&format!("/studies/{}/field?{q}", enc(n))))?;
+            print(cli, &v, |v| {
+                let (a, b) = (
+                    v["axes"][0].as_str().unwrap_or(""),
+                    v["axes"][1].as_str().unwrap_or(""),
+                );
+                let unit = v["unit"].as_str().unwrap_or("");
+                let mut o = format!(
+                    "{} ({}), {} of {}, {a}-{b} plane at {} = {:.6e} m ({} of {} along {})
+",
+                    v["field"].as_str().unwrap_or(""),
+                    v["part"].as_str().unwrap_or(""),
+                    v["index"].as_u64().map(|i| i + 1).unwrap_or(1),
+                    v["count"],
+                    v["normal"].as_str().unwrap_or(""),
+                    v["at"].as_f64().unwrap_or(0.0),
+                    v["position"],
+                    v["positions"],
+                    v["normal"].as_str().unwrap_or("")
+                );
+                match v["max"].as_f64() {
+                    Some(max) => {
+                        o += &format!(
+                            "range {:.6e} to {max:.6e} {unit}
+largest magnitude {:.6e} {unit} at {a} = {:.6e} m, {b} = {:.6e} m",
+                            v["min"].as_f64().unwrap_or(0.0),
+                            v["peak"]["value"].as_f64().unwrap_or(0.0),
+                            v["peak"][a].as_f64().unwrap_or(0.0),
+                            v["peak"][b].as_f64().unwrap_or(0.0)
+                        )
+                    }
+                    None => o += "the plane lies outside the structure",
+                }
+                o
+            });
+        }
+        Cmd::Study {
             name,
             run,
             device,
             results,
+            ..
         } => match name {
             None => {
                 let v = c.get(&p("/studies"))?;

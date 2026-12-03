@@ -4,7 +4,9 @@
 
 import { store } from "../lib/store";
 import { enc } from "../lib/api";
-import { el, fmt, toast } from "../lib/util";
+import { debounce, el, fmt, toast } from "../lib/util";
+import { MapView, canvasFromImageData } from "../lib/plot";
+import { paintMap } from "../lib/colormap";
 import { renderSummary } from "./circuit";
 
 const ABOUT: Record<string, string> = {
@@ -49,6 +51,7 @@ export class StudiesView {
           const r = await store.hub.post(store.p(`/studies/${enc(k.name)}/run`), k.engine === "atomsim" && device.value ? { device: device.value } : {});
           status.textContent = `done in ${fmt(r.info?.seconds ?? 0, 2)} s (${r.run})`;
           renderSummary(results, r.summary);
+          fieldMaps(results, k.name, r.run, r.fields);
         } catch (e: any) { status.textContent = ""; toast(e.message, "err", 12000); }
         finally { clearInterval(tick); run.disabled = false; }
       });
@@ -57,7 +60,7 @@ export class StudiesView {
         el("div", { class: "actions" }, run, k.engine === "atomsim" ? device : null, status),
         results);
       const last = await store.hub.get(store.p(`/studies/${enc(k.name)}/results`)).catch(() => null);
-      if (last?.summary) { status.textContent = `latest run ${last.run}${last.info?.seconds !== undefined ? ` · ${fmt(last.info.seconds, 2)} s` : ""}${last.info?.device ? ` · ${last.info.device}` : ""}`; renderSummary(results, last.summary); }
+      if (last?.summary) { status.textContent = `latest run ${last.run}${last.info?.seconds !== undefined ? ` · ${fmt(last.info.seconds, 2)} s` : ""}${last.info?.device ? ` · ${last.info.device}` : ""}`; renderSummary(results, last.summary); fieldMaps(results, k.name, last.run, last.fields); }
     }
     const state = engines.map((e) => `${e.engine} ${e.available ? (e.version ?? "") + " is installed" : "is not installed"} (${ABOUT[e.engine] ?? ""})`).join("; ");
     const missing = engines.filter((e) => !e.available).map((e) => e.engine);
@@ -70,6 +73,57 @@ export class StudiesView {
 }
 
 const row = (a: string, b: string) => el("tr", {}, el("td", {}, a), el("td", { class: "mono small" }, b));
+
+const PLANES: [string, string][] = [["z", "x-y plane"], ["y", "x-z plane"], ["x", "y-z plane"]];
+
+/** Cuts through the fields an atomsim run kept on its grid: which field,
+ * which of its modes, which part of a vector, and the plane. */
+function fieldMaps(box: HTMLElement, study: string, run: string, fields: any[] | undefined) {
+  if (!fields?.length) return;
+  const c = el("canvas", { "aria-label": `Fields of ${study}` });
+  const select = (label: string, options: [string, string][]) => el("select", { "aria-label": label, class: "mono small" }, ...options.map(([v, t]) => el("option", { value: v }, t))) as HTMLSelectElement;
+  // the displacement or the mode shapes first: what one looks at
+  const order = [...fields].sort((a, b) => Number(["material", "fill"].includes(a.name)) - Number(["material", "fill"].includes(b.name)));
+  const field = select("Field", order.map((f) => [f.name, f.name.replace(/_/g, " ")]));
+  const index = select("Mode", []);
+  const part = select("Part", []);
+  const normal = select("Plane", PLANES);
+  const pos = el("input", { type: "range", min: "0", max: "0", value: "0", "aria-label": "Position of the cut", style: { width: "110px" } }) as HTMLInputElement;
+  const info = el("span", { class: "mono small muted" });
+  box.append(el("div", { class: "figure tall", style: { marginTop: "12px" } }, el("div", { class: "cap", style: { display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" } }, "Fields", field, index, part, normal, pos, info), c));
+  const view = new MapView(c);
+  const meta = () => fields.find((f) => f.name === field.value);
+  const planes = () => { const n = meta().size["xyz".indexOf(normal.value)]; pos.max = String(n - 1); pos.value = String(Math.floor(n / 2)); };
+  const options = () => {
+    const f = meta();
+    index.replaceChildren(...Array.from({ length: f.count }, (_, i) => el("option", { value: String(i) }, `mode ${i + 1}`)));
+    index.style.display = f.count > 1 ? "" : "none";
+    part.replaceChildren(...f.parts.map((p: string) => el("option", { value: p }, p)));
+    part.style.display = f.parts.length > 1 ? "" : "none";
+    planes();
+  };
+  let fit = true;
+  const load = async () => {
+    try {
+      const s = await store.hub.get(store.p(`/studies/${enc(study)}/field?run=${enc(run)}&field=${enc(field.value)}&index=${index.value || 0}&part=${enc(part.value)}&normal=${normal.value}&position=${pos.value}`));
+      const [nu, nv] = [s.u.length, s.v.length];
+      const data = new Float32Array(nu * nv);
+      for (let iv = 0; iv < nv; iv++) for (let iu = 0; iu < nu; iu++) { const x = s.values[iv][iu]; data[iu * nv + iv] = x === null ? NaN : x; }
+      const kind = ["material", "fill"].includes(s.field) ? "material" : s.min !== null && s.min < 0 ? "diverging" : "intensity";
+      view.image = canvasFromImageData(paintMap(data, nu, nv, kind, store.theme === "dark"));
+      view.extent = [s.u[0] * 1e6, s.v[0] * 1e6, s.u[nu - 1] * 1e6, s.v[nv - 1] * 1e6];
+      const unit = s.unit ? " " + s.unit : "";
+      info.textContent = `${s.normal} = ${fmt(s.at * 1e6, 3)} µm · ` + (s.max === null ? "outside the structure" : `${fmt(s.min, 3)} to ${fmt(s.max, 3)}${unit} · largest at ${s.axes[0]} = ${fmt(s.peak[s.axes[0]] * 1e6, 3)}, ${s.axes[1]} = ${fmt(s.peak[s.axes[1]] * 1e6, 3)} µm`);
+      if (fit) { view.fit(64); fit = false; } else view.draw();
+    } catch (e: any) { info.textContent = e.message; }
+  };
+  field.onchange = () => { options(); fit = true; load(); };
+  normal.onchange = () => { planes(); fit = true; load(); };
+  index.onchange = part.onchange = load;
+  pos.oninput = debounce(load, 60);
+  options();
+  load();
+}
 
 /** An atomsim study: what is solved, on which grid, of which bodies. */
 function structure(name: string, v: any): HTMLElement[] {

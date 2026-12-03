@@ -41,7 +41,7 @@ same tools you use, and every view follows its edits as it makes them.
   or several), and GPU servers over SSH — design on a laptop, simulate on an
   RTX PRO 6000 or a GB10, with progress and field slices streamed back.
   Device, memory and time estimates before every run.
-- **Built for agents**: an MCP server with 36 tools (inspect layout and
+- **Built for agents**: an MCP server with 37 tools (inspect layout and
   stack, place and route gdsfactory components, set up and run simulations,
   circuits and studies, read results, design-rule and consistency checks,
   render any view as an image), a CLI with the same verbs, skills for
@@ -62,7 +62,8 @@ same tools you use, and every view follows its edits as it makes them.
 ## Status
 
 Early: version 0.1.0, not yet released as binaries. It builds and is tested
-on macOS (Apple silicon) and Linux (x86_64 and aarch64); Windows packaging is
+on macOS (Apple silicon) and Linux (x86_64 and aarch64), and it builds and
+passes its tests on Windows (x86_64) in CI; the Windows installer is
 configured but untested. For now, build gamma from source.
 
 ## Build from source

@@ -193,7 +193,9 @@ mod tests {
             return;
         }
         // a checkout on Windows may hold the file with its line ends
-        let saved = std::fs::read_to_string(&file).unwrap_or_default().replace("\r\n", "\n");
+        let saved = std::fs::read_to_string(&file)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
         assert!(
             saved == now,
             "docs/reference.md is out of date: run GAMMA_UPDATE_REFERENCE=1 cargo test -p gamma-cli reference"

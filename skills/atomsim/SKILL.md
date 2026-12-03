@@ -61,9 +61,15 @@ am.modal(model, [am.Fixed(am.where(x=0))], n_modes=4, device="spec").save("studi
 `study_list`, `study_view` (what the file contains, without running it),
 `study_run` (waits; returns tables and plots: frequencies, masses,
 capacitances, the pull-in curve, bias sweeps, the response at each probe),
-`study_results` (the latest run and the files it left). `build` with target
-`study:<name>` runs the generator. `engines_list` says whether atomsim is
-installed here.
+`study_results` (the latest run, the files it left and its `fields`),
+`study_field` (one plane of a field: the range of the values and where the
+largest is; `index` picks a mode, `part` one of `magnitude x y z`, `normal`
+and `position` the plane; `values=true` adds the numbers). `build` with
+target `study:<name>` runs the generator. `engines_list` says whether
+atomsim is installed here.
+
+From a terminal: `gamma study NAME --field modes --cut index=1 --cut part=z`
+prints the same for the latest run.
 
 A run keeps `results.json` (scalars and small tables), `log.txt` and
 `fields/` (`.npy` arrays, `fields.vtk` for ParaView) under

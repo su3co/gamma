@@ -30,7 +30,8 @@ export function colormap(kind: "intensity" | "diverging" | "material", dark: boo
   return m;
 }
 
-/** Paint a row-major [u][v] array into ImageData (u along x, v up). */
+/** Paint a row-major [u][v] array into ImageData (u along x, v up). A point
+ * without a value (NaN) stays clear. */
 export function paintMap(data: Float32Array, nu: number, nv: number, kind: "intensity" | "diverging" | "material", dark: boolean, lo?: number, hi?: number): ImageData {
   const img = new ImageData(nu, nv);
   let mn = Infinity, mx = -Infinity;
@@ -41,6 +42,7 @@ export function paintMap(data: Float32Array, nu: number, nv: number, kind: "inte
   const map = colormap(kind, dark);
   for (let iu = 0; iu < nu; iu++) for (let iv = 0; iv < nv; iv++) {
     const x = data[iu * nv + iv];
+    if (x !== x) continue;
     let t: number;
     if (kind === "diverging") t = 0.5 * (x / amax + 1);
     else if (kind === "intensity") t = mx > 0 ? x / mx : 0;

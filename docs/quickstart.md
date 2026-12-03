@@ -119,6 +119,7 @@ gamma study structure               # what the study file contains: bodies, mate
 gamma study structure --run         # modes at 24 905 and 26 075 Hz, the capacitance matrix
 gamma study readout --run           # 22.8 uV per rad/s at the amplifier outputs, and the noise
 gamma study readout --results       # the latest run again, and its files
+gamma study structure --field modes --cut index=1   # the sense mode on the middle plane: its range, and where it moves most
 ```
 
 The example is a vibratory rate gyroscope whose structure atomsim reduces to

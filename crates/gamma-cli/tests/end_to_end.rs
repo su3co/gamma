@@ -460,6 +460,41 @@ DOC"#,
     for f in ["results.json", "run.json", "log.txt", "fields/meta.json"] {
         assert!(dir.join(f).is_file(), "no {f} in the run folder");
     }
+    // the fields a run keeps on its grid: listed with the results, cut plane by plane
+    if standins {
+        assert_eq!(r["fields"], json!([]));
+    } else {
+        let fields = r["fields"].as_array().unwrap();
+        let modes = fields
+            .iter()
+            .find(|f| f["name"] == "modes")
+            .unwrap_or_else(|| panic!("no mode shapes among {fields:?}"));
+        assert_eq!(
+            (&modes["count"], &modes["on"]),
+            (&json!(2), &json!("nodes"))
+        );
+        let cut = hub.get(&pp(
+            "/studies/beam/field?field=modes&index=1&part=magnitude&normal=y",
+        ));
+        assert_eq!(cut["axes"], json!(["x", "z"]));
+        assert_eq!(
+            cut["values"].as_array().unwrap().len(),
+            cut["v"].as_array().unwrap().len()
+        );
+        // a cantilever clamped at x = 0 moves most at its free end
+        let tip = cut["u"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .as_f64()
+            .unwrap();
+        assert!(cut["max"].as_f64().unwrap() > 0.0);
+        assert!(
+            (cut["peak"]["x"].as_f64().unwrap() - tip).abs() < 1e-9 * tip,
+            "{cut}"
+        );
+    }
     let r = hub.post(&pp("/studies/filter/run"), json!({}));
     let plot = &r["summary"]["plots"][0];
     assert_eq!(plot["title"], "frequency response (dB)");

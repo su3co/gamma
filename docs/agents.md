@@ -37,7 +37,7 @@ All three talk to the same hub, so the views follow whichever is working.
 | `remotes_list` | Remote hosts |
 | `circuit_list`, `circuit_view`, `circuit_run`, `circuit_results` | Circuits of quantum light, run by lightsim's quantum engine |
 | `engines_list` | Every solver, the `gamma.toml` entry that runs it, and whether its program is installed |
-| `study_list`, `study_view`, `study_run`, `study_results` | Studies of the other engines: atomsim (structures and MEMS), electronsim (electronic circuits) |
+| `study_list`, `study_view`, `study_run`, `study_results`, `study_field` | Studies of the other engines: atomsim (structures and MEMS), electronsim (electronic circuits); `study_field` cuts a plane through a field an atomsim run kept (a mode shape, a displacement, a temperature) |
 
 Every tool's parameters, and every `gamma` command, are listed in
 [reference.md](reference.md), generated from the program.
