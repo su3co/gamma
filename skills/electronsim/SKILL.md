@@ -37,7 +37,7 @@ line: `z0=`, `td=`), Y blocks from Touchstone files
 OSDI library loaded with `.osdi FILE`, whose modules are model types), X with
 `.subckt`, `.model`, `.param`, `.func`, `.include`, `.lib`, and
 `.if`/`.else`/`.endif`. Analyses: `.op`, `.dc`, `.ac`, `.tran`, `.noise`,
-`.tf`, `.sp`. Values take SPICE suffixes (`k`, `meg`, `u`, `n`, `p`, `f`);
+`.tf`, `.pz` (poles and zeros: `.pz v(out) vin`), `.sp`. Values take SPICE suffixes (`k`, `meg`, `u`, `n`, `p`, `f`);
 `{...}` is an expression of the parameters.
 
 S-parameters of a circuit: write its ports as voltage sources with

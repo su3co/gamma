@@ -727,6 +727,37 @@ fn summarize_tables(r: &Value) -> Summary {
                 }
                 s.tables.push(json!({"title": if kind == "op" { "operating point" } else { "transfer function" }, "rows": rows}));
             }
+            "pz" => {
+                // poles and zeros of a transfer function, in rad/s, with their frequency in Hz
+                let mut rows = vec![vec![
+                    String::new(),
+                    "real (rad/s)".to_string(),
+                    "imaginary (rad/s)".to_string(),
+                    "|s| / 2 pi (Hz)".to_string(),
+                ]];
+                for (i, n) in names.iter().enumerate() {
+                    let (re, im) = (
+                        row(i).first().copied().unwrap_or(0.0),
+                        imag(i).and_then(|v| v.first().copied()).unwrap_or(0.0),
+                    );
+                    rows.push(vec![
+                        n.clone(),
+                        num(re),
+                        num(im),
+                        num(re.hypot(im) / (2.0 * std::f64::consts::PI)),
+                    ]);
+                }
+                if let Some(g) = t["meta"]["gain"].as_f64() {
+                    rows.push(vec![
+                        "gain at zero frequency".into(),
+                        num(g),
+                        String::new(),
+                        String::new(),
+                    ]);
+                }
+                s.tables
+                    .push(json!({"title": "poles and zeros", "rows": rows}));
+            }
             "ac" | "sp" => {
                 // magnitudes in decibels against the decimal logarithm of the frequency
                 let x: Vec<f64> = sweep.iter().map(|f| f.max(1e-300).log10()).collect();
@@ -955,7 +986,8 @@ mod tests {
             {"kind": "op", "names": ["v(out)", "v(x1.inner)", "i(v1)"], "sweep": [0.0], "sweep_name": "", "data": [[0.5], [0.1], [-1e-3]]},
             {"kind": "ac", "names": ["v(in)", "v(out)", "v(quiet)", "i(v1)"], "sweep": [1e3, 1e4], "sweep_name": "frequency", "data": [[1.0, 1.0], [1.0, 0.0], [0.0, 0.0], [0.0, 0.0]], "imag": [[0.0, 0.0], [0.0, 0.1], [0.0, 0.0], [0.0, 0.0]]},
             {"kind": "tran", "names": ["v(out)", "v(x1#anode)", "i(v1)"], "sweep": [0.0, 1e-6], "sweep_name": "time", "data": [[0.0, 1.0], [0.0, 0.0], [0.0, 1e-3]]},
-            {"kind": "noise", "names": ["onoise", "inoise"], "sweep": [1e3, 1e4], "sweep_name": "frequency", "data": [[1e-16, 1e-18], [1e-14, 1e-14]], "meta": {"total_output": 2.5e-13, "total_input": 9e-11}}]});
+            {"kind": "noise", "names": ["onoise", "inoise"], "sweep": [1e3, 1e4], "sweep_name": "frequency", "data": [[1e-16, 1e-18], [1e-14, 1e-14]], "meta": {"total_output": 2.5e-13, "total_input": 9e-11}},
+            {"kind": "pz", "names": ["pole1", "zero1"], "sweep": [0.0], "sweep_name": "", "data": [[-1000.0], [5e9]], "imag": [[0.0], [0.0]], "meta": {"poles": 1, "zeros": 1, "gain": -10.0}}]});
         let s = summarize(Kind::Electronsim, &tables, None);
         assert_eq!(s.tables[0]["rows"][0], json!(["v(out)", "0.500000"]));
         assert_eq!(
@@ -980,6 +1012,10 @@ mod tests {
         assert_eq!(s.plots[2]["title"], "tran: currents (A)");
         assert_eq!(s.plots[3]["series"][0]["y"][0], -16.0);
         assert_eq!(s.tables[1]["title"], "noise");
+        assert_eq!(s.tables[2]["title"], "poles and zeros");
+        assert_eq!(s.tables[2]["rows"][1][0], "pole1");
+        assert_eq!(s.tables[2]["rows"][1][3], "159.154943");
+        assert_eq!(s.tables[2]["rows"][3][0], "gain at zero frequency");
         assert_eq!(s.tables.last().unwrap()["title"], "warnings");
         // a netlist that names its outputs gets those
         let mut asked = tables.clone();
