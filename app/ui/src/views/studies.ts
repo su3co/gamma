@@ -1,0 +1,101 @@
+// Studies of the other engines: atomsim (structures and MEMS) and
+// electronsim (electronic circuits). What each study file contains, a run
+// through the engine's program, and tables and plots of the results.
+
+import { store } from "../lib/store";
+import { enc } from "../lib/api";
+import { el, fmt, toast } from "../lib/util";
+import { renderSummary } from "./circuit";
+
+const ABOUT: Record<string, string> = {
+  atomsim: "structures and MEMS: mechanics, modes, electrostatic actuation, piezoelectricity, heat, acoustics",
+  electronsim: "electronic circuits: SPICE analyses, transmission lines, S-parameter blocks",
+};
+
+export class StudiesView {
+  root = el("div", { class: "page" });
+  private status = new Map<string, HTMLElement>();
+  constructor() {
+    store.on("event", (e) => {
+      if (e.kind === "study.started") { const s = this.status.get(e.data.study); if (s && e.actor !== "person") s.textContent = `running (${e.actor})…`; }
+      else if (e.kind === "study.done" && e.actor !== "person" && store.tab === "studies") this.load();
+    });
+  }
+  async load() {
+    const c = await store.hub.get(store.p("/studies")).catch(() => null);
+    const engines: any[] = c?.engines ?? [];
+    const installed = (name: string) => engines.find((e) => e.engine === name)?.available;
+    const items: HTMLElement[] = [];
+    for (const k of c?.studies ?? []) {
+      const v = await store.hub.get(store.p(`/studies/${enc(k.name)}`)).catch((e) => ({ error: e.message }));
+      const box = el("div");
+      items.push(el("h2", {}, k.name), el("p", { class: "muted mono small" }, `${k.file} · ${k.engine}${k.device ? " · " + k.device : ""}`), k.description ? el("p", { class: "serif" }, k.description) : el("span"), box);
+      if (v.error) { box.append(el("p", { class: "serif" }, v.error)); continue; }
+      const view = v.view ?? {};
+      if (!view.recognised) { box.append(el("p", { class: "serif" }, `gamma cannot read this study file${view.keys ? ` (top-level keys: ${view.keys.join(", ")})` : ""}.`)); continue; }
+      const status = el("span", { class: "muted small mono" });
+      this.status.set(k.name, status);
+      const results = el("div");
+      const can = installed(k.engine);
+      const device = el("select", { class: "mono small", "aria-label": "Device", title: "Device of the run" },
+        el("option", { value: "" }, k.device ? `${k.device} (the study's own)` : "automatic"), ...["cpu", "auto", "cuda:0"].filter((d) => d !== k.device).map((d) => el("option", { value: d }, d)));
+      const run = el("button", { class: "link accent", disabled: !can, title: can ? "" : `${k.engine} is not installed` }, "Run");
+      run.addEventListener("click", async () => {
+        const t0 = Date.now();
+        const tick = window.setInterval(() => (status.textContent = `running… ${((Date.now() - t0) / 1000).toFixed(0)} s`), 500);
+        status.textContent = "starting…";
+        run.disabled = true;
+        try {
+          const r = await store.hub.post(store.p(`/studies/${enc(k.name)}/run`), k.engine === "atomsim" && device.value ? { device: device.value } : {});
+          status.textContent = `done in ${fmt(r.info?.seconds ?? 0, 2)} s (${r.run})`;
+          renderSummary(results, r.summary);
+        } catch (e: any) { status.textContent = ""; toast(e.message, "err", 12000); }
+        finally { clearInterval(tick); run.disabled = false; }
+      });
+      box.append(
+        el("div", { class: "grid2" }, ...(k.engine === "atomsim" ? structure(k.name, view) : netlist(view))),
+        el("div", { class: "actions" }, run, k.engine === "atomsim" ? device : null, status),
+        results);
+      const last = await store.hub.get(store.p(`/studies/${enc(k.name)}/results`)).catch(() => null);
+      if (last?.summary) { status.textContent = `latest run ${last.run}${last.info?.seconds !== undefined ? ` · ${fmt(last.info.seconds, 2)} s` : ""}${last.info?.device ? ` · ${last.info.device}` : ""}`; renderSummary(results, last.summary); }
+    }
+    const state = engines.map((e) => `${e.engine} ${e.available ? (e.version ?? "") + " is installed" : "is not installed"} (${ABOUT[e.engine] ?? ""})`).join("; ");
+    const missing = engines.filter((e) => !e.available).map((e) => e.engine);
+    this.root.replaceChildren(
+      el("h1", {}, "Studies"),
+      el("p", { class: "lede" }, "What the chip is made of besides light: its structures and MEMS in atomsim, its electronics in electronsim. The results connect: the reduced-order model of a structure is a subcircuit for the circuit simulator, and S-parameters travel as Touchstone files."),
+      el("p", { class: "serif" }, state ? state + "." : "", missing.length ? ` A study of an engine that is not installed (${missing.join(", ")}) can be read but not run: put its program on PATH or next to gamma.` : ""),
+      ...(items.length ? items : [el("p", { class: "serif muted" }, "This project has no studies. Add one under [[study]] in gamma.toml: engine = \"atomsim\" with a JSON study file, or engine = \"electronsim\" with a SPICE netlist.")]));
+  }
+}
+
+const row = (a: string, b: string) => el("tr", {}, el("td", {}, a), el("td", { class: "mono small" }, b));
+
+/** An atomsim study: what is solved, on which grid, of which bodies. */
+function structure(name: string, v: any): HTMLElement[] {
+  const g = v.grid ?? {};
+  const size = Array.isArray(g.min) && Array.isArray(g.max) ? g.max.map((m: number, i: number) => fmt((m - g.min[i]) * 1e6, 1)).join(" × ") + " µm" : "";
+  const cell = Array.isArray(g.cell) ? g.cell.map((c: number) => fmt(c * 1e6, 2)).join(" × ") + " µm" : typeof g.cell === "number" ? fmt(g.cell * 1e6, 2) + " µm" : "";
+  const count = new Map<string, number>();
+  for (const b of v.bodies ?? []) count.set(b.material, (count.get(b.material) ?? 0) + 1);
+  const settings = Object.entries(v.settings ?? {}).filter(([k]) => k !== "type").map(([k, x]) => `${k.replace(/_/g, " ")} ${typeof x === "number" ? fmt(x as number, 4) : x}`).join(" · ");
+  return [
+    el("div", {}, el("table", { class: "data" }, el("tr", {}, el("th", {}, "Study"), el("th", {}, String(v.study ?? ""))),
+      settings ? row("settings", settings) : null, size ? row("region", size) : null, cell ? row("largest cell", cell) : null,
+      row("constraints and loads", `${v.fixed ?? 0} fixed regions · ${v.loads ?? 0} loads`),
+      (v.terminals ?? []).length ? row("terminals", v.terminals.join(", ")) : null)),
+    el("div", {}, el("table", { class: "data" }, el("tr", {}, el("th", {}, "Material"), el("th", {}, "Bodies")),
+      ...[...count.entries()].map(([m, n]) => el("tr", { "data-click": "1", onclick: () => store.select({ reference: `study:${name}/${m}`, description: `material ${m} of study ${name} (${n} bodies)`, data: { material: m, bodies: n } }) }, el("td", { class: "mono" }, String(m)), el("td", { class: "num" }, String(n)))))),
+  ];
+}
+
+/** An electronsim study: the netlist's elements and its analyses. */
+function netlist(v: any): HTMLElement[] {
+  const list = (title: string, xs: string[]) => (xs ?? []).length ? el("p", { class: "small" }, el("span", { class: "muted" }, title + " "), el("span", { class: "mono" }, xs.join("   "))) : null;
+  return [
+    el("div", {}, el("p", { class: "small" }, v.title ?? ""), el("table", { class: "data" }, el("tr", {}, el("th", {}, "Elements"), el("th", {}, "Count")),
+      ...(v.elements ?? []).map((e: any) => el("tr", {}, el("td", {}, e.kind), el("td", { class: "num" }, String(e.count)))))),
+    el("div", {}, el("table", { class: "data" }, el("tr", {}, el("th", {}, "Analyses")), ...(v.analyses ?? []).map((a: string) => el("tr", {}, el("td", { class: "mono" }, a)))),
+      list("subcircuits", v.subcircuits), list("models", v.models), list("includes", v.includes), list("parameters", v.parameters)),
+  ];
+}

@@ -148,6 +148,22 @@ enum Cmd {
     },
     /// Design-rule and consistency checks
     Check,
+    /// Solvers gamma knows, the gamma.toml entry each one runs, and which engines are installed
+    Engines,
+    /// Studies of other engines (atomsim: structures and MEMS; electronsim: circuits): list them, show one, run it
+    Study {
+        /// Study name (default: list the studies)
+        name: Option<String>,
+        /// Run the study and print a summary of its results
+        #[arg(long)]
+        run: bool,
+        /// Device of an atomsim run (cpu, cuda:0, auto); default: the study's own
+        #[arg(long)]
+        device: Option<String>,
+        /// Print the summary of the latest run instead of what the study contains
+        #[arg(long)]
+        results: bool,
+    },
     /// Render a viewer to PNG: gamma view layout -o out.png [key=value ...]
     View {
         /// layout, 3d, setup, field, live, spectrum, sparams, decay or time
@@ -276,6 +292,63 @@ fn print(cli: &Cli, v: &Value, human: impl FnOnce(&Value) -> String) {
     } else {
         println!("{}", human(v));
     }
+}
+
+/// A results summary (plots, bar charts, tables) as text: tables in full, a
+/// line per plot.
+fn summary_text(s: &Value) -> String {
+    let mut o = String::new();
+    for t in s["tables"].as_array().cloned().unwrap_or_default() {
+        o += &format!("{}\n", t["title"].as_str().unwrap_or(""));
+        for r in t["rows"].as_array().cloned().unwrap_or_default() {
+            let cells: Vec<String> = r
+                .as_array()
+                .map(|c| {
+                    c.iter()
+                        .map(|x| {
+                            x.as_str()
+                                .map(|s| s.to_string())
+                                .unwrap_or_else(|| x.to_string())
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            match cells.as_slice() {
+                [k, v] => o += &format!("  {k:<28} {v}\n"),
+                _ => {
+                    o += &format!(
+                        "  {}\n",
+                        cells
+                            .iter()
+                            .map(|c| format!("{c:>14}"))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    )
+                }
+            }
+        }
+    }
+    for p in s["plots"].as_array().cloned().unwrap_or_default() {
+        let series: Vec<&str> = p["series"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|x| x["name"].as_str()).collect())
+            .unwrap_or_default();
+        o += &format!(
+            "plot: {} ({} points against {}; {})\n",
+            p["title"].as_str().unwrap_or(""),
+            p["x"].as_array().map(|a| a.len()).unwrap_or(0),
+            p["xlabel"].as_str().unwrap_or("x"),
+            series.join(", ")
+        );
+    }
+    for b in s["bars"].as_array().cloned().unwrap_or_default() {
+        o += &format!(
+            "bar chart: {} ({} bars)\n",
+            b["title"].as_str().unwrap_or(""),
+            b["labels"].as_array().map(|a| a.len()).unwrap_or(0)
+        );
+    }
+    o.trim_end().to_string()
 }
 
 fn fmt_s(s: f64) -> String {
@@ -710,6 +783,110 @@ fn project_command(cli: &Cli) -> Result<()> {
             }
             println!("wrote {}{}", v["path"].as_str().unwrap_or(""), out.as_ref().map(|o| format!(" and {}", o.display())).unwrap_or_default());
         }
+        Cmd::Engines => {
+            let v = c.get("/api/engines")?;
+            print(cli, &v, |v| {
+                v["engines"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|e| {
+                        let state = if e["available"] != true {
+                            "not in this version".to_string()
+                        } else if e["installed"] == true {
+                            e["version"].as_str().unwrap_or("installed").to_string()
+                        } else {
+                            "not installed".to_string()
+                        };
+                        format!(
+                            "{:<12} {:<12} [[{}]]{} {:<22} {}",
+                            e["id"].as_str().unwrap_or(""),
+                            e["engine"].as_str().unwrap_or(""),
+                            e["entry"].as_str().unwrap_or(""),
+                            " ".repeat(10usize.saturating_sub(e["entry"].as_str().unwrap_or("").len())),
+                            state,
+                            e["domain"].as_str().unwrap_or("")
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            });
+        }
+        Cmd::Study {
+            name,
+            run,
+            device,
+            results,
+        } => match name {
+            None => {
+                let v = c.get(&p("/studies"))?;
+                print(cli, &v, |v| {
+                    let mut o = String::new();
+                    for e in v["engines"].as_array().cloned().unwrap_or_default() {
+                        o += &format!(
+                            "{}: {}\n",
+                            e["engine"].as_str().unwrap_or(""),
+                            match e["version"].as_str() {
+                                Some(ver) => format!("installed ({ver})"),
+                                None if e["available"] == true => "installed".to_string(),
+                                None => "not installed".to_string(),
+                            }
+                        );
+                    }
+                    let studies = v["studies"].as_array().cloned().unwrap_or_default();
+                    if studies.is_empty() {
+                        o += "no studies: add one under [[study]] in gamma.toml";
+                    }
+                    for x in studies {
+                        o += &format!(
+                            "study {} ({}): {}{}, {} runs\n",
+                            x["name"].as_str().unwrap_or(""),
+                            x["engine"].as_str().unwrap_or(""),
+                            x["file"].as_str().unwrap_or(""),
+                            if x["built"] == true { "" } else { " (not built)" },
+                            x["runs"]
+                        );
+                    }
+                    o.trim_end().to_string()
+                });
+            }
+            Some(n) if *run => {
+                let body = match device {
+                    Some(d) => json!({"device": d}),
+                    None => json!({}),
+                };
+                let v = c.post(&p(&format!("/studies/{}/run", enc(n))), body)?;
+                print(cli, &v, |v| {
+                    format!(
+                        "run {} finished in {:.2} s\n{}",
+                        v["run"].as_str().unwrap_or(""),
+                        v["info"]["seconds"].as_f64().unwrap_or(0.0),
+                        summary_text(&v["summary"])
+                    )
+                });
+            }
+            Some(n) if *results => {
+                let v = c.get(&p(&format!("/studies/{}/results", enc(n))))?;
+                print(cli, &v, |v| match v["run"].as_str() {
+                    Some(r) => format!(
+                        "run {r}\n{}\nfiles:\n  {}",
+                        summary_text(&v["summary"]),
+                        v["files"]
+                            .as_array()
+                            .map(|f| f.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join("\n  "))
+                            .unwrap_or_default()
+                    ),
+                    None => "no finished run".into(),
+                });
+            }
+            Some(n) => {
+                let v = c.get(&p(&format!("/studies/{}", enc(n))))?;
+                print(cli, &v, |v| {
+                    serde_json::to_string_pretty(v).unwrap_or_default()
+                });
+            }
+        },
         Cmd::Check => {
             let v = c.get(&p("/check"))?;
             print(cli, &v, |v| {

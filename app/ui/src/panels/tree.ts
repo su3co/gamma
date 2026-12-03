@@ -1,5 +1,5 @@
 // The project tree: cells, layers (visibility), ports, simulations with their
-// sources and monitors, runs, circuits.
+// sources and monitors, runs, circuits, studies.
 
 import { store } from "../lib/store";
 import { el, fmt } from "../lib/util";
@@ -64,6 +64,11 @@ export class Tree {
     if (circuits.length) {
       kids.push(el("h3", {}, "Circuits"));
       for (const c of circuits) kids.push(this.row(c.name, `file:${c.file}`, { meta: "quantum", onclick: () => store.setTab("circuit") }));
+    }
+    const studies = store.info?.manifest?.study ?? [];
+    if (studies.length) {
+      kids.push(el("h3", {}, "Studies"));
+      for (const s of studies) kids.push(this.row(s.name, `study:${s.name}`, { meta: s.engine, desc: `study ${s.name} (${s.engine}): ${s.description || s.file}`, onclick: () => { store.select({ reference: `study:${s.name}`, description: `study ${s.name} (${s.engine}): ${s.description || s.file}`, data: s }); store.setTab("studies"); } }));
     }
     this.root.replaceChildren(...kids);
   }

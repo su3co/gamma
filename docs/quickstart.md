@@ -103,6 +103,30 @@ with `gamma export <sim> --format touchstone` (`.sNp`) or `--format lumerical`
 them out, and lightsim's `SParameters.from_touchstone` and
 `from_lumerical_dat` read them.
 
+## Structures, MEMS and electronics
+
+A project can hold studies of two more engines, each named under `[[study]]`
+in `gamma.toml` with its file: a JSON study for atomsim (structures and
+MEMS), a SPICE netlist for electronsim (electronic circuits). `gamma engines`
+lists every solver and whether its program is installed here; the Studies
+view, `gamma study` and the `study_*` tools show what a file contains, run it
+and draw its results.
+
+```bash
+cd examples/mems-gyroscope
+gamma study                         # structure (atomsim) and readout (electronsim)
+gamma study structure               # what the study file contains: bodies, materials, terminals
+gamma study structure --run         # modes at 24 905 and 26 075 Hz, the capacitance matrix
+gamma study readout --run           # 22.8 uV per rad/s at the amplifier outputs, and the noise
+gamma study readout --results       # the latest run again, and its files
+```
+
+The example is a vibratory rate gyroscope whose structure atomsim reduces to
+a SPICE subcircuit, which the netlist of the read-out includes: see
+[its README](../examples/mems-gyroscope/README.md). A run's files stay under
+`results/studies/<name>/<run>/`: `results.json`, `run.json`, `log.txt`, and
+for atomsim the fields (`fields/*.npy`, `fields/fields.vtk` for ParaView).
+
 ## The lightsim examples
 
 The worked examples published with lightsim (Mach–Zehnder modulator, ring

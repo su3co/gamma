@@ -1,0 +1,50 @@
+gyroscope read-out: the structure's circuit model on its board, turning at 1 rad/s
+* The gyroscope is gyroscope.cir, the reduced-order model that atomsim wrote from
+* the field simulation of the structure. Around it: the bias of the proof mass
+* through a filter, a differential drive, the traces to the package (2.6 pF to
+* ground each) and two charge amplifiers (100 dB, 10 MHz, 3 pF and 10 nV/rtHz at
+* the input). v(s) is the difference of the amplifier outputs: the rate signal on
+* its carrier. ccross is the coupling between one drive trace and the sense trace
+* beside it: 5f (5 fF) adds a zero-rate offset of drive * ccross / cf = 1.25 mV.
+.include gyroscope.cir
+.param rate=1 drive=0.05 bias=10 ctrace=2.6p ccross=0 cf=0.2p rf=1g
+.subckt opamp inn inp out
+Cin inn inp 3p
+* 6 kilohm at the input is 10 nV/rtHz of thermal noise
+Rn inn nx 6.032k
+Gm 0 p1 inp nx 1m
+R1 p1 0 100meg
+C1 p1 0 15.9p
+Eo out 0 p1 0 1
+.ends
+* bias of the proof mass, filtered
+Vbias vb 0 dc {bias}
+Rb vb tm 1meg
+Cb tm 0 100n
+* drive oscillator and its inverse, through the traces to the package
+Vd d 0 dc 0 ac {drive}
+Ed di 0 d 0 -1
+Rtp d dp 5
+Ctp dp 0 {ctrace}
+Rtn di dn 5
+Ctn dn 0 {ctrace}
+* sense traces, and the coupling of one of them to the drive trace beside it
+Csp sp 0 {ctrace}
+Csn sn 0 {ctrace}
+Cx dp sp {ccross}
+* charge amplifiers and their difference
+Xap sp 0 op opamp
+Cfp op sp {cf}
+Rfp op sp {rf}
+Xan sn 0 on opamp
+Cfn on sn {cf}
+Rfn on sn {rf}
+Es s 0 op on 1
+* the rotation of the chip about z (1 V is 1 rad/s)
+Vw wz 0 dc {rate}
+X1 tm tm dp dn sp sn 0 0 wz gyro q0=1000 q1=1000
+.op
+.ac lin 601 24.6k 24.9k
+.print ac v(s) v(op) v(on)
+.noise v(s) vd lin 121 24.6k 24.9k
+.end

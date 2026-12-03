@@ -215,8 +215,39 @@ fn tools() -> Vec<Tool> {
             ),
         },
         Tool {
+            name: "engines_list",
+            description: "Every solver gamma knows and the gamma.toml entry that runs it: lightsim FDTD ([[simulation]]), quantum light in circuits ([[circuit]]), atomsim for structures and MEMS and electronsim for electronic circuits ([[study]]). For each: what it simulates, whether gamma can run it, whether its program is installed here, and its version.",
+            schema: obj(json!({}), &[]),
+        },
+        Tool {
+            name: "study_list",
+            description: "Studies of the project run by other engines: atomsim (structures and MEMS: a JSON study file) and electronsim (electronic circuits: a SPICE netlist with its analyses). For each: engine, file, whether the file exists, number of runs; and whether each engine is installed.",
+            schema: obj(json!({}), &[]),
+        },
+        Tool {
+            name: "study_view",
+            description: "What one study contains, without running it. atomsim: study type and settings, grid, bodies and materials, terminals. electronsim: title, element counts, subcircuits, models, parameters, included files and analyses.",
+            schema: obj(json!({"name": s("study name")}), &["name"]),
+        },
+        Tool {
+            name: "study_run",
+            description: "Run a study with its engine (when installed) and wait for it; returns the run id and a summary of the results as tables and plots (atomsim: frequencies, masses, capacitances, bias sweeps; electronsim: operating point, sweeps, frequency responses in dB, transients, noise). Fields of an atomsim run are kept as .npy and VTK files in the run's folder.",
+            schema: obj(
+                json!({"name": s("study name"), "device": s("device of an atomsim run: cpu, cuda:0 or auto (default: the study's own)")}),
+                &["name"],
+            ),
+        },
+        Tool {
+            name: "study_results",
+            description: "Results of a study's run (the latest by default), summarised as tables and plots, with the files the run left in its folder (results.json, log.txt; for atomsim the fields as .npy and a VTK file).",
+            schema: obj(
+                json!({"name": s("study name"), "run": s("run id (default: the latest)")}),
+                &["name"],
+            ),
+        },
+        Tool {
             name: "circuit_list",
-            description: "Quantum circuits of the project (lightsim-quantum) and whether the engine is installed.",
+            description: "Quantum circuits of the project (run by lightsim's quantum engine) and whether the engine is installed.",
             schema: obj(json!({}), &[]),
         },
         Tool {
@@ -226,7 +257,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "circuit_run",
-            description: "Run a quantum circuit with the lightsim-quantum engine (when installed) and wait for it; returns the run id and a summary of the results (plots, bar charts, tables).",
+            description: "Run a quantum circuit with lightsim's quantum engine (when installed) and wait for it; returns the run id and a summary of the results (plots, bar charts, tables).",
             schema: obj(json!({"name": s("circuit name")}), &["name"]),
         },
         Tool {
@@ -465,6 +496,11 @@ impl Server {
             "checkpoint_diff" => jtext(&c.get(&self.p(&format!("/checkpoints/diff?{}", q(args, &["a", "b"]))))?),
             "comment_add" => jtext(&c.post(&self.p("/comments"), json!({"text": args["text"], "object": args["object"], "checkpoint": args["checkpoint"]}))?),
             "remotes_list" => jtext(&c.get("/api/remotes")?),
+            "engines_list" => jtext(&c.get("/api/engines")?),
+            "study_list" => jtext(&c.get(&self.p("/studies"))?),
+            "study_view" => jtext(&c.get(&self.p(&format!("/studies/{}", enc(args["name"].as_str().context("name required")?))))?),
+            "study_run" => jtext(&c.post(&self.p(&format!("/studies/{}/run", enc(args["name"].as_str().context("name required")?))), match args["device"].as_str() { Some(d) => json!({"device": d}), None => json!({}) })?),
+            "study_results" => jtext(&c.get(&self.p(&format!("/studies/{}/results?{}", enc(args["name"].as_str().context("name required")?), q(args, &["run"]))))?),
             "circuit_list" => jtext(&c.get(&self.p("/circuits"))?),
             "circuit_view" => jtext(&c.get(&self.p(&format!("/circuits/{}", enc(args["name"].as_str().context("name required")?))))?),
             "circuit_run" => jtext(&c.post(&self.p(&format!("/circuits/{}/run", enc(args["name"].as_str().context("name required")?))), json!({}))?),
@@ -511,7 +547,7 @@ pub fn serve(project: Option<PathBuf>) -> Result<()> {
                 "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL),
                 "capabilities": {"tools": {"listChanged": false}},
                 "serverInfo": {"name": "gamma", "version": gamma_core::VERSION},
-                "instructions": "gamma: tools for designing, simulating and testing photonic integrated circuits in the open project. The person watches the viewers update as you work."
+                "instructions": "gamma: tools for designing, simulating and testing photonic integrated circuits in the open project, with studies of their structures and MEMS (atomsim) and of their electronics (electronsim). The person watches the viewers update as you work."
             })),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(

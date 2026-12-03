@@ -4,6 +4,7 @@ members = [
     "crates/gamma-core",
     "crates/gamma-sim",
     "crates/gamma-quantum",
+    "crates/gamma-studies",
     "crates/gamma-render",
     "crates/gamma-hub",
     "crates/gamma-cli",
@@ -13,6 +14,7 @@ default-members = [
     "crates/gamma-core",
     "crates/gamma-sim",
     "crates/gamma-quantum",
+    "crates/gamma-studies",
     "crates/gamma-render",
     "crates/gamma-hub",
     "crates/gamma-cli",
@@ -30,10 +32,11 @@ rust-version = "1.99"
 gamma-core = { path = "crates/gamma-core" }
 gamma-sim = { path = "crates/gamma-sim" }
 gamma-quantum = { path = "crates/gamma-quantum" }
+gamma-studies = { path = "crates/gamma-studies" }
 gamma-render = { path = "crates/gamma-render" }
 gamma-hub = { path = "crates/gamma-hub" }
-lightsim-core = { git = "https://github.com/su3co/lightsim", rev = "943caa4d4e13b8b0b62946e7314f4491cd88f874" }
-lightsim-cuda = { git = "https://github.com/su3co/lightsim", rev = "943caa4d4e13b8b0b62946e7314f4491cd88f874" }
+lightsim-core = { git = "https://github.com/su3co/lightsim", rev = "05c1855b0950e10e406b3aee8a5b339d4b331ecf" }
+lightsim-cuda = { git = "https://github.com/su3co/lightsim", rev = "05c1855b0950e10e406b3aee8a5b339d4b331ecf" }
 cuda-core = { git = "https://github.com/NVIDIA/cuda-rust.git", rev = "8046b9e9d696d5ea8e7c068d73061bf8b9b64f64" }
 num-complex = "0.4"
 serde = { version = "1", features = ["derive"] }

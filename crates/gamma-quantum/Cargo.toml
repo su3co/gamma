@@ -1,6 +1,6 @@
 [package]
 name = "gamma-quantum"
-description = "gamma: integration point for lightsim-quantum (circuits of quantum light)"
+description = "gamma: circuits of quantum light, run by lightsim's quantum engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,6 +11,9 @@ repository.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

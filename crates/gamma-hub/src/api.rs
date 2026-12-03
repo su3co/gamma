@@ -172,7 +172,12 @@ pub fn router(hub: Hub) -> Router {
         .route("/api/p/{id}/circuits", get(circuits))
         .route("/api/p/{id}/circuits/{name}", get(circuit))
         .route("/api/p/{id}/circuits/{name}/run", post(circuit_run))
-        .route("/api/p/{id}/circuits/{name}/results", get(circuit_results));
+        .route("/api/p/{id}/circuits/{name}/results", get(circuit_results))
+        .route("/api/engines", get(engines))
+        .route("/api/p/{id}/studies", get(studies))
+        .route("/api/p/{id}/studies/{name}", get(study))
+        .route("/api/p/{id}/studies/{name}/run", post(study_run))
+        .route("/api/p/{id}/studies/{name}/results", get(study_results));
     let mut app = api.with_state(hub.clone());
     if let Some(dir) = &hub.ui_dir {
         app = app.fallback_service(
@@ -1179,7 +1184,7 @@ async fn circuits(State(hub): State<Hub>, Path(id): Path<String>) -> R<Json<Valu
     let engine = quantum_engine(&hub);
     Ok(Json(json!({
         "circuits": p.manifest.circuits,
-        "engine": engine.as_ref().map(|e| e.program.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default()),
+        "engine": engine.as_ref().map(|e| e.label()),
         "engine_version": engine.as_ref().and_then(|e| e.version()),
         "engine_available": engine.is_some(),
     })))
@@ -1211,7 +1216,7 @@ async fn circuit_run(
     headers: HeaderMap,
 ) -> R<Json<Value>> {
     let ps = proj(&hub, &id)?;
-    let engine = quantum_engine(&hub).ok_or_else(|| bad("lightsim-quantum is not installed: put the lightsim-quantum program on PATH, next to gamma, or name it in GAMMA_LIGHTSIM_QUANTUM"))?;
+    let engine = quantum_engine(&hub).ok_or_else(|| bad("lightsim is not installed: put the lightsim program (0.1 or later, which has the quantum commands) on PATH, next to gamma, or name it in GAMMA_LIGHTSIM_QUANTUM"))?;
     let path = circuit_path(&ps, &name)?;
     let a = actor(&headers);
     let run = crate::jobs::run_id();
@@ -1282,4 +1287,256 @@ async fn circuit_results(
     Ok(Json(
         json!({"runs": runs, "run": last, "summary": gamma_quantum::summarize(&v)}),
     ))
+}
+
+fn study_engine(hub: &Hub, kind: gamma_studies::Kind) -> Option<gamma_studies::Engine> {
+    gamma_studies::Engine::find(kind, hub.worker.parent())
+}
+
+/// Every solver gamma knows, and for the engines that are separate programs
+/// whether each is installed here.
+fn engines_info(hub: &Hub) -> Value {
+    let quantum = quantum_engine(hub);
+    let rows: Vec<Value> = gamma_sim::solvers::SOLVERS
+        .iter()
+        .map(|s| {
+            let mut v = json!(s);
+            let (installed, version, program) = if !s.external {
+                (
+                    s.available,
+                    s.available
+                        .then(|| format!("revision {}", &gamma_sim::LIGHTSIM_REV[..7])),
+                    None,
+                )
+            } else if s.id == "quantum" {
+                (
+                    quantum.is_some(),
+                    quantum.as_ref().and_then(|e| e.version()),
+                    quantum.as_ref().map(|e| e.program.display().to_string()),
+                )
+            } else {
+                let e = gamma_studies::Kind::parse(s.id)
+                    .ok()
+                    .and_then(|k| study_engine(hub, k));
+                (
+                    e.is_some(),
+                    e.as_ref().and_then(|e| e.version()),
+                    e.as_ref().map(|e| e.program.display().to_string()),
+                )
+            };
+            v["installed"] = json!(installed);
+            v["version"] = json!(version);
+            v["program"] = json!(program);
+            v
+        })
+        .collect();
+    json!({"engines": rows})
+}
+
+async fn engines(State(hub): State<Hub>) -> R<Json<Value>> {
+    Ok(Json(blocking(move || Ok(engines_info(&hub))).await?))
+}
+
+fn study_runs(root: &std::path::Path, name: &str) -> Vec<String> {
+    let base = root.join("results").join("studies").join(name);
+    let mut runs: Vec<String> = std::fs::read_dir(&base)
+        .map(|r| {
+            r.flatten()
+                .filter(|e| e.path().join("results.json").is_file())
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    runs.sort();
+    runs
+}
+
+async fn studies(State(hub): State<Hub>, Path(id): Path<String>) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    let p = ps.snapshot();
+    let v = blocking(move || {
+        let engines: Vec<Value> = gamma_studies::Kind::all()
+            .iter()
+            .map(|k| {
+                let e = study_engine(&hub, *k);
+                json!({"engine": k.name(), "available": e.is_some(), "version": e.as_ref().and_then(|e| e.version())})
+            })
+            .collect();
+        let studies: Vec<Value> = p
+            .manifest
+            .studies
+            .iter()
+            .map(|s| {
+                let mut v = json!(s);
+                v["built"] = json!(p.path(&s.file).is_file());
+                v["runs"] = json!(study_runs(&p.root, &s.name).len());
+                v
+            })
+            .collect();
+        Ok(json!({"studies": studies, "engines": engines}))
+    })
+    .await?;
+    Ok(Json(v))
+}
+
+/// The study's entry, its engine and its file (which must exist).
+fn study_cfg(
+    ps: &ProjectState,
+    name: &str,
+) -> anyhow::Result<(
+    gamma_core::project::StudyCfg,
+    gamma_studies::Kind,
+    std::path::PathBuf,
+)> {
+    let p = ps.snapshot();
+    let cfg = p.study(name)?.clone();
+    let kind = gamma_studies::Kind::parse(&cfg.engine)?;
+    let path = p.path(&cfg.file);
+    if !path.is_file() {
+        anyhow::bail!(
+            "no file {} for study {name}{}",
+            cfg.file,
+            if cfg.generator.is_some() {
+                format!(": build it first (target study:{name})")
+            } else {
+                String::new()
+            }
+        );
+    }
+    Ok((cfg, kind, path))
+}
+
+async fn study(State(hub): State<Hub>, Path((id, name)): Path<(String, String)>) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    let (cfg, kind, path) = study_cfg(&ps, &name)?;
+    let mut v = json!(cfg);
+    v["view"] = gamma_studies::view(kind, &path)?;
+    Ok(Json(v))
+}
+
+async fn study_run(
+    State(hub): State<Hub>,
+    Path((id, name)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    let (cfg, kind, path) = study_cfg(&ps, &name)?;
+    let engine = study_engine(&hub, kind).ok_or_else(|| {
+        bad(format!(
+            "{0} is not installed: put the {0} program on PATH, next to gamma, or name it in {1}",
+            kind.name(),
+            kind.env()
+        ))
+    })?;
+    // the device of this run, else the study's own (atomsim; electronsim runs on the CPU)
+    let asked: Value = if body.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&body)
+            .map_err(|e| bad(format!("the request body is not JSON: {e}")))?
+    };
+    let device = asked["device"]
+        .as_str()
+        .map(|d| d.to_string())
+        .or(cfg.device.clone());
+    let a = actor(&headers);
+    let run = crate::jobs::run_id();
+    let dir = ps
+        .root()
+        .join("results")
+        .join("studies")
+        .join(&name)
+        .join(&run);
+    ps.log.push(
+        &a,
+        "study.started",
+        json!({"study": name, "engine": kind.name(), "run": run}),
+    );
+    let (n2, r2, d2) = (name.clone(), run.clone(), device.clone());
+    let t0 = std::time::Instant::now();
+    let res = blocking(move || {
+        let result = engine.run(&path, &dir, d2.as_deref())?;
+        let summary = gamma_studies::summarize(kind, &result, Some(&dir));
+        let info = json!({"id": r2, "study": n2, "engine": kind.name(), "engine_version": engine.version(), "status": "done", "device": result["device"].as_str().map(|d| d.to_string()).or(d2), "finished": crate::events::now(), "seconds": t0.elapsed().as_secs_f64()});
+        gamma_core::fsutil::atomic_write(&dir.join("run.json"), serde_json::to_string_pretty(&info)?.as_bytes())?;
+        Ok((summary, info))
+    })
+    .await;
+    match res {
+        Ok((summary, info)) => {
+            ps.log.push(
+                &a,
+                "study.done",
+                json!({"study": name, "run": run, "status": "done", "seconds": info["seconds"]}),
+            );
+            Ok(Json(json!({"run": run, "info": info, "summary": summary})))
+        }
+        Err(e) => {
+            ps.log.push(
+                &a,
+                "study.done",
+                json!({"study": name, "run": run, "status": "failed", "error": e.1}),
+            );
+            Err(e)
+        }
+    }
+}
+
+async fn study_results(
+    State(hub): State<Hub>,
+    Path((id, name)): Path<(String, String)>,
+    Query(q): Q,
+) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    let p = ps.snapshot();
+    let kind = gamma_studies::Kind::parse(&p.study(&name)?.engine)?;
+    let runs = study_runs(&p.root, &name);
+    let run = match q.get("run") {
+        Some(r) if runs.contains(r) => r.clone(),
+        Some(r) => return Err(bad(format!("no run {r} of study {name}"))),
+        None => match runs.last() {
+            Some(r) => r.clone(),
+            None => return Ok(Json(json!({"runs": [], "summary": null}))),
+        },
+    };
+    let dir = p
+        .root
+        .join("results")
+        .join("studies")
+        .join(&name)
+        .join(&run);
+    let read = |f: &str| -> anyhow::Result<Value> {
+        Ok(serde_json::from_str(&std::fs::read_to_string(
+            dir.join(f),
+        )?)?)
+    };
+    let result = read("results.json")?;
+    // what the run left in its folder (the fields of an atomsim study), relative to the project
+    let mut files = vec![];
+    for d in [dir.clone(), dir.join("fields")] {
+        let mut names: Vec<String> = std::fs::read_dir(&d)
+            .map(|r| {
+                r.flatten()
+                    .filter(|e| e.path().is_file())
+                    .map(|e| {
+                        e.path()
+                            .strip_prefix(&p.root)
+                            .unwrap_or(&e.path())
+                            .display()
+                            .to_string()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        files.extend(names);
+    }
+    Ok(Json(json!({
+        "runs": runs,
+        "run": run,
+        "info": read("run.json").unwrap_or(Value::Null),
+        "summary": gamma_studies::summarize(kind, &result, Some(&dir)),
+        "files": files,
+    })))
 }

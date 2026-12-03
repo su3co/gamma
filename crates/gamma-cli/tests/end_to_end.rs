@@ -24,13 +24,19 @@ impl Drop for Hub {
     }
 }
 
-#[allow(clippy::zombie_processes)] // waited for in Drop
 fn start_hub(dir: &Path) -> Hub {
-    let env = vec![
+    start_hub_with(dir, &[])
+}
+
+/// A hub with more environment variables (the programs of the engines).
+#[allow(clippy::zombie_processes)] // waited for in Drop
+fn start_hub_with(dir: &Path, more: &[(&str, PathBuf)]) -> Hub {
+    let mut env = vec![
         ("GAMMA_RUNTIME_DIR".to_string(), dir.join("rt")),
         ("GAMMA_DATA_DIR".to_string(), dir.join("data")),
         ("GAMMA_CONFIG_DIR".to_string(), dir.join("cfg")),
     ];
+    env.extend(more.iter().map(|(k, v)| (k.to_string(), v.clone())));
     let mut cmd = Command::new(GAMMA);
     cmd.args(["hub", "--port", "0"])
         .stdout(Stdio::null())
@@ -292,6 +298,318 @@ fn hub_api_run_checkpoint_and_mcp() {
         json!({"name": "results", "arguments": {"sim": "nope"}}),
     );
     assert_eq!(bad["result"]["isError"], true);
+    drop(stdin);
+    let _ = mcp.wait();
+}
+
+/// A stand-in for an engine's program: a shell script.
+#[cfg(unix)]
+fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let p = dir.join(name);
+    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+/// Studies of the other engines through the hub, the command line and the
+/// MCP server. The engines are stand-ins that write what atomsim and
+/// electronsim write, so the test needs neither; `GAMMA_TEST_ATOMSIM` and
+/// `GAMMA_TEST_ELECTRONSIM` name the real programs to run the same studies
+/// with them.
+#[cfg(unix)]
+#[test]
+fn studies_of_other_engines() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("proj");
+    std::fs::create_dir_all(root.join("studies")).unwrap();
+    std::fs::write(
+        root.join("gamma.toml"),
+        r#"[project]
+name = "Studies"
+
+[[study]]
+name = "beam"
+engine = "atomsim"
+file = "studies/beam.json"
+device = "cpu"
+description = "A cantilever and its modes."
+
+[[study]]
+name = "filter"
+engine = "electronsim"
+file = "studies/filter.cir"
+
+[[study]]
+name = "later"
+engine = "electronsim"
+file = "studies/not-written-yet.cir"
+generator = "studies/later.py"
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("studies/beam.json"),
+        r#"{"model": {"grid": {"min": [0, 0, 0], "max": [100e-6, 10e-6, 2e-6], "cell": [10e-6, 5e-6, 1e-6]},
+  "bodies": [{"type": "box", "min": [0, 0, 0], "max": [100e-6, 10e-6, 2e-6], "material": "polysilicon"}]},
+ "study": {"type": "modal", "n_modes": 2, "fixed": [{"region": {"min": [0, -1, -1], "max": [0, 1, 1]}}]}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("studies/filter.cir"),
+        "rc filter\nV1 in 0 dc 1 ac 1\nR1 in out 1k\nC1 out 0 159.154943n\n.op\n.ac dec 5 100 10k\n.print ac v(out)\n.end\n",
+    )
+    .unwrap();
+    let real = |var: &str| std::env::var_os(var).map(PathBuf::from);
+    let standins = real("GAMMA_TEST_ATOMSIM").is_none();
+    let atomsim = real("GAMMA_TEST_ATOMSIM").unwrap_or_else(|| {
+        script(
+            d.path(),
+            "atomsim",
+            r#"if [ "$1" = --version ]; then echo "atomsim 9.9.9"; exit 0; fi
+grep -q '"model"' "$2" || { echo "error: $2 is not a valid study" >&2; exit 1; }
+mkdir -p "$4"
+echo "{\"device\": \"$6 (stand-in)\", \"mass\": 4.66e-12, \"frequencies\": [270.1e3, 1.69e6], \"grid\": {\"nodes\": [11, 3, 3]}}" > "$4/meta.json"
+echo "wrote $4""#,
+        )
+    });
+    let electronsim = real("GAMMA_TEST_ELECTRONSIM").unwrap_or_else(|| {
+        script(
+            d.path(),
+            "electronsim",
+            r#"if [ "$1" = --version ]; then echo "electronsim 9.9.9"; exit 0; fi
+cat > "$3" <<'DOC'
+{"format": "electronsim/1", "warnings": [], "outputs": ["v(out)"], "tables": [
+ {"kind": "op", "sweep_name": "", "sweep": [0.0], "names": ["v(in)", "v(out)", "i(v1)"], "data": [[1.0], [1.0], [0.0]], "imag": null, "meta": {}},
+ {"kind": "ac", "sweep_name": "frequency", "sweep": [100.0, 1000.0, 10000.0], "names": ["v(in)", "v(out)", "i(v1)"],
+  "data": [[1.0, 1.0, 1.0], [0.990099, 0.5, 0.00990099], [0.0, 0.0, 0.0]], "imag": [[0.0, 0.0, 0.0], [-0.0990099, -0.5, -0.0990099], [0.0, 0.0, 0.0]], "meta": {}}]}
+DOC"#,
+        )
+    });
+    let hub = start_hub_with(
+        d.path(),
+        &[
+            ("GAMMA_ATOMSIM", atomsim),
+            ("GAMMA_ELECTRONSIM", electronsim),
+        ],
+    );
+    let id = hub.post("/api/open", json!({"path": root}))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let pp = |s: &str| format!("/api/p/{id}{s}");
+
+    // every solver, and which engines are installed
+    let engines = hub.get("/api/engines");
+    let engine = |id: &str| {
+        engines["engines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["id"] == id)
+            .unwrap_or_else(|| panic!("no {id} in {engines}"))
+            .clone()
+    };
+    assert_eq!(engine("fdtd")["installed"], true);
+    assert_eq!(engine("atomsim")["installed"], true);
+    assert_eq!(engine("electronsim")["entry"], "study");
+    if standins {
+        assert_eq!(engine("atomsim")["version"], "9.9.9");
+    }
+
+    let list = hub.get(&pp("/studies"));
+    let studies = list["studies"].as_array().unwrap();
+    assert_eq!(studies.len(), 3);
+    assert_eq!(
+        (&studies[0]["built"], &studies[0]["runs"]),
+        (&json!(true), &json!(0))
+    );
+    assert_eq!(studies[2]["built"], false);
+    assert!(
+        list["engines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["available"] == true)
+    );
+
+    // what the files contain, without running them
+    let beam = hub.get(&pp("/studies/beam"));
+    assert_eq!(beam["view"]["study"], "modal");
+    assert_eq!(beam["view"]["materials"], json!(["polysilicon"]));
+    let filter = hub.get(&pp("/studies/filter"));
+    assert_eq!(
+        filter["view"]["analyses"],
+        json!([".op", ".ac dec 5 100 10k"])
+    );
+
+    // runs: the summary comes back, the files stay in the run's folder
+    let r = hub.post(&pp("/studies/beam/run"), json!({}));
+    let run = r["run"].as_str().unwrap().to_string();
+    let tables = r["summary"]["tables"].as_array().unwrap();
+    assert_eq!(tables[1]["title"], "frequencies (Hz)", "{r}");
+    assert_eq!(tables[1]["rows"].as_array().unwrap().len(), 2);
+    let f1: f64 = tables[1]["rows"][0][1].as_str().unwrap().parse().unwrap();
+    // a 100 um by 2 um polysilicon cantilever: 270 kHz
+    assert!((f1 - 270e3).abs() < 15e3, "{f1}");
+    assert!(
+        r["info"]["device"].as_str().unwrap().starts_with("cpu"),
+        "{r}"
+    );
+    let dir = root.join("results/studies/beam").join(&run);
+    for f in ["results.json", "run.json", "log.txt", "fields/meta.json"] {
+        assert!(dir.join(f).is_file(), "no {f} in the run folder");
+    }
+    let r = hub.post(&pp("/studies/filter/run"), json!({}));
+    let plot = &r["summary"]["plots"][0];
+    assert_eq!(plot["title"], "frequency response (dB)");
+    // the signal the netlist asks for, 3 dB down at the corner
+    assert_eq!(plot["series"].as_array().unwrap().len(), 1);
+    assert_eq!(plot["series"][0]["name"], "v(out)");
+    let y = plot["series"][0]["y"].as_array().unwrap();
+    let corner = plot["x"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|x| (x.as_f64().unwrap() - 3.0).abs() < 1e-9)
+        .unwrap();
+    assert!((y[corner].as_f64().unwrap() + 3.0103).abs() < 1e-3, "{y:?}");
+
+    let res = hub.get(&pp("/studies/beam/results"));
+    assert_eq!(res["run"], run.as_str());
+    assert!(
+        res["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f.as_str().unwrap().ends_with("fields/meta.json")),
+        "{res}"
+    );
+    assert_eq!(hub.get(&pp("/studies"))["studies"][0]["runs"], 1);
+
+    // what cannot run says why
+    let get = |p: &str| {
+        reqwest::blocking::Client::new()
+            .post(format!("{}{}", hub.url, pp(p)))
+            .bearer_auth(&hub.token)
+            .send()
+            .unwrap()
+    };
+    let r = get("/studies/later/run");
+    assert_eq!(r.status().as_u16(), 404);
+    let msg = r.json::<Value>().unwrap()["error"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(msg.contains("build it first (target study:later)"), "{msg}");
+    assert_eq!(get("/studies/nope/run").status().as_u16(), 404);
+    std::fs::write(root.join("studies/beam.json"), "{\"study\": 1}").unwrap();
+    let r = get("/studies/beam/run");
+    assert_eq!(r.status().as_u16(), 400);
+    let msg = r.json::<Value>().unwrap()["error"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        msg.contains("atomsim failed") && msg.contains("not a valid study"),
+        "{msg}"
+    );
+
+    let ev = hub.get(&pp("/events?limit=500"));
+    let done: Vec<&Value> = ev
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["kind"] == "study.done")
+        .collect();
+    assert_eq!(done.len(), 3);
+    assert_eq!(
+        done.iter()
+            .filter(|e| e["data"]["status"] == "failed")
+            .count(),
+        1
+    );
+
+    // the command line
+    let cli = |args: &[&str]| -> String {
+        let mut cmd = Command::new(GAMMA);
+        cmd.arg("-C").arg(&root).args(args);
+        for (k, v) in &hub.env {
+            cmd.env(k, v);
+        }
+        let o = cmd.output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).to_string()
+    };
+    let text = cli(&["engines"]);
+    assert!(
+        text.contains("atomsim") && text.contains("[[study]]"),
+        "{text}"
+    );
+    let text = cli(&["study"]);
+    assert!(
+        text.contains("study filter (electronsim): studies/filter.cir, 1 runs"),
+        "{text}"
+    );
+    assert!(text.contains("(not built)"), "{text}");
+    let text = cli(&["study", "filter", "--run"]);
+    assert!(
+        text.contains("operating point") && text.contains("plot: frequency response (dB)"),
+        "{text}"
+    );
+    let text = cli(&["study", "filter", "--results"]);
+    assert!(text.contains("results.json"), "{text}");
+
+    // an agent, through the MCP server
+    let mut cmd = Command::new(GAMMA);
+    cmd.args(["mcp", "--project"])
+        .arg(&root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    for (k, v) in &hub.env {
+        cmd.env(k, v);
+    }
+    let mut mcp = cmd.spawn().unwrap();
+    let mut stdin = mcp.stdin.take().unwrap();
+    let mut out = BufReader::new(mcp.stdout.take().unwrap());
+    let mut tool = |id: u64, name: &str, args: Value| -> (String, bool) {
+        writeln!(
+            stdin,
+            "{}",
+            json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": args}})
+        )
+        .unwrap();
+        stdin.flush().unwrap();
+        let mut line = String::new();
+        out.read_line(&mut line).unwrap();
+        let v: Value = serde_json::from_str(&line).unwrap();
+        (
+            v["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or("")
+                .to_string(),
+            v["result"]["isError"] == true,
+        )
+    };
+    let (text, err) = tool(1, "engines_list", json!({}));
+    assert!(!err && text.contains("\"electronsim\""), "{text}");
+    let (text, _) = tool(2, "study_list", json!({}));
+    assert!(
+        text.contains("\"filter\"") && text.contains("\"runs\": 2"),
+        "{text}"
+    );
+    let (text, _) = tool(3, "study_view", json!({"name": "filter"}));
+    assert!(text.contains("rc filter"), "{text}");
+    let (text, err) = tool(4, "study_run", json!({"name": "filter"}));
+    assert!(!err && text.contains("frequency response (dB)"), "{text}");
+    let (text, _) = tool(5, "study_results", json!({"name": "filter"}));
+    assert!(
+        text.contains("\"runs\"") && text.contains("results.json"),
+        "{text}"
+    );
+    let (text, err) = tool(6, "study_run", json!({"name": "beam", "device": "cpu"}));
+    assert!(err && text.contains("not a valid study"), "{text}");
     drop(stdin);
     let _ = mcp.wait();
 }

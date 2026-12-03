@@ -1,0 +1,15 @@
+heater driver: a 5 V step through the driver's output filter into a 400 ohm heater
+* The heater of a thermal phase shifter (400 ohm) behind the driver's output
+* resistance and the pad and trace capacitance. The power in the heater sets
+* the phase; its rise time is that of this circuit.
+.param vdrive=5
+Vdrv drv 0 pulse(0 {vdrive} 1u 10n 10n 40u 80u)
+Rout drv pad 50
+Cpad pad 0 2n
+Rtrace pad h 4
+Rheater h 0 400
+Bpower p 0 V = v(h)*v(h)/400
+Rp p 0 1meg
+.tran 100n 20u
+.print tran v(h) v(pad)
+.end

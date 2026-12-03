@@ -272,7 +272,8 @@ impl ProjectState {
         Ok(res)
     }
 
-    /// Build the layout and/or simulation specs. `target`: `all`, `layout` or `sim:<name>`.
+    /// Build the layout, simulation specs and study files from their
+    /// generators. `target`: `all`, `layout`, `sim:<name>` or `study:<name>`.
     pub async fn build(&self, target: &str, actor: &str) -> Result<Vec<Value>> {
         let _g = self.build_lock.lock().await;
         let p = self.snapshot();
@@ -315,6 +316,16 @@ impl ProjectState {
                             .await?,
                         );
                     }
+                }
+            }
+        }
+        for s in &p.manifest.studies {
+            if target == "all" || target == format!("study:{}", s.name) {
+                if let Some(g) = &s.generator {
+                    out.push(
+                        self.run_generator(g, actor, &format!("study:{}", s.name))
+                            .await?,
+                    );
                 }
             }
         }
@@ -561,7 +572,7 @@ pub fn init_project(root: &Path, name: Option<&str>) -> Result<()> {
     if !st.exists() {
         gamma_core::fsutil::atomic_write(&st, gamma_core::Stack::soi220().to_toml().as_bytes())?;
     }
-    for d in ["layout", "sims", "circuits", "results"] {
+    for d in ["layout", "sims", "circuits", "studies", "results"] {
         std::fs::create_dir_all(root.join(d))?;
     }
     let gi = root.join(".gitignore");

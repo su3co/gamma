@@ -1428,6 +1428,7 @@ dependencies = [
  "gamma-quantum",
  "gamma-render",
  "gamma-sim",
+ "gamma-studies",
  "hex",
  "notify",
  "rand 0.9.5",
@@ -1450,6 +1451,7 @@ dependencies = [
  "anyhow",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -1479,6 +1481,17 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
+name = "gamma-studies"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "gamma-quantum",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 
@@ -2584,7 +2597,7 @@ dependencies = [
 [[package]]
 name = "lightsim-core"
 version = "0.1.0"
-source = "git+https://github.com/su3co/lightsim?rev=943caa4d4e13b8b0b62946e7314f4491cd88f874#943caa4d4e13b8b0b62946e7314f4491cd88f874"
+source = "git+https://github.com/su3co/lightsim?rev=05c1855b0950e10e406b3aee8a5b339d4b331ecf#05c1855b0950e10e406b3aee8a5b339d4b331ecf"
 dependencies = [
  "anyhow",
  "i_overlay",
@@ -2599,7 +2612,7 @@ dependencies = [
 [[package]]
 name = "lightsim-cuda"
 version = "0.1.0"
-source = "git+https://github.com/su3co/lightsim?rev=943caa4d4e13b8b0b62946e7314f4491cd88f874#943caa4d4e13b8b0b62946e7314f4491cd88f874"
+source = "git+https://github.com/su3co/lightsim?rev=05c1855b0950e10e406b3aee8a5b339d4b331ecf#05c1855b0950e10e406b3aee8a5b339d4b331ecf"
 dependencies = [
  "anyhow",
  "cuda-core",

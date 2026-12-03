@@ -31,6 +31,21 @@ project's files and gamma's tools, and look at what you made.
    each turn is checkpointed automatically). `checkpoint_diff` compares
    layouts and results.
 
+## More than light
+
+`engines_list` names every solver and whether it is installed. Besides the
+lightsim simulations of `[[simulation]]`, a project can hold:
+
+- `[[circuit]]`: circuits of quantum light (`circuit_*` tools; see the
+  lightsim-quantum skill);
+- `[[study]]` with `engine = "atomsim"`: structures and MEMS (see the
+  atomsim skill), or `engine = "electronsim"`: electronic circuits (see the
+  electronsim skill). Tools: `study_list`, `study_view`, `study_run`,
+  `study_results`; `build` with `study:<name>` runs a study's generator.
+
+Results travel between them as files: S-parameters as Touchstone
+(`export_sparams`), a MEMS device as a SPICE subcircuit written by atomsim.
+
 ## References
 
 Objects are named the same way everywhere: `port:o1`, `layer:1/0`,

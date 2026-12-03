@@ -6,7 +6,8 @@
 |---|---|
 | `crates/gamma-core` | Project model, GDS reader, geometry, layout queries and diff, YAML netlists, checks |
 | `crates/gamma-sim` | lightsim integration: set-up slices, estimates, live runner, results, worker stream protocol |
-| `crates/gamma-quantum` | lightsim-quantum integration point |
+| `crates/gamma-quantum` | Circuits of quantum light: the document format, lightsim's quantum engine through its program, result summaries |
+| `crates/gamma-studies` | Studies of atomsim and electronsim through their programs: what a file contains, runs, result summaries |
 | `crates/gamma-render` | Headless PNG rendering (agents, CLI) |
 | `crates/gamma-hub` | The hub: API, event log, watcher, git, jobs, remote hosts, agents |
 | `crates/gamma-cli` | The `gamma` program: hub, MCP server, worker, project commands |

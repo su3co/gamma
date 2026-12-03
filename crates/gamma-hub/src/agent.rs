@@ -18,10 +18,12 @@ The person watches the viewers (layout, 3-D, set-up, run, results) update as you
 build generated files, set up and run lightsim simulations, read results, run checks, and render any viewer as an image to look at what you made. \
 Edit the project's text files (gdsfactory Python or YAML, stack.toml, simulation generators, gamma.toml) directly; the hub rebuilds and the viewers follow. \
 References such as port:o1, poly:1/0#3, monitor:sim/name or point:x,y name objects the person selected; use selection_get for details. \
-Prefer a quick preview run (preview: true) or the CPU for small checks and a GPU or remote host for full runs, and state estimated run times before long runs.";
+Prefer a quick preview run (preview: true) or the CPU for small checks and a GPU or remote host for full runs, and state estimated run times before long runs. \
+A project can also hold circuits of quantum light ([[circuit]], the circuit tools) and studies of other engines ([[study]], the study tools): \
+atomsim for structures and MEMS, electronsim for electronic circuits; engines_list says which are installed.";
 
 /// The skills gamma ships to agents (installed into the project's `.claude/skills/`).
-pub const SKILLS: [(&str, &str); 4] = [
+pub const SKILLS: [(&str, &str); 6] = [
     ("gamma", include_str!("../../../skills/gamma/SKILL.md")),
     (
         "gdsfactory-pic",
@@ -34,6 +36,11 @@ pub const SKILLS: [(&str, &str); 4] = [
     (
         "lightsim-quantum",
         include_str!("../../../skills/lightsim-quantum/SKILL.md"),
+    ),
+    ("atomsim", include_str!("../../../skills/atomsim/SKILL.md")),
+    (
+        "electronsim",
+        include_str!("../../../skills/electronsim/SKILL.md"),
     ),
 ];
 

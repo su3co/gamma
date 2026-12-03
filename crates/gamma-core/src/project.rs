@@ -17,6 +17,8 @@ pub struct Manifest {
     pub simulations: Vec<SimCfg>,
     #[serde(default, rename = "circuit", skip_serializing_if = "Vec::is_empty")]
     pub circuits: Vec<CircuitCfg>,
+    #[serde(default, rename = "study", skip_serializing_if = "Vec::is_empty")]
+    pub studies: Vec<StudyCfg>,
     #[serde(default, rename = "remote", skip_serializing_if = "Vec::is_empty")]
     pub remotes: Vec<RemoteCfg>,
 }
@@ -114,6 +116,26 @@ pub struct CircuitCfg {
     pub file: String,
 }
 
+/// A study run by another engine: a structure or MEMS device in atomsim (a
+/// JSON study file), or an electronic circuit in electronsim (a SPICE
+/// netlist with its analyses).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct StudyCfg {
+    pub name: String,
+    /// `atomsim` or `electronsim`.
+    pub engine: String,
+    /// The study file, relative to the project.
+    pub file: String,
+    /// Script that writes the file, run with the project interpreter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generator: Option<String>,
+    /// Default device of an atomsim study (`cpu`, `cuda:0`, `auto`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct RemoteCfg {
     pub name: String,
@@ -183,6 +205,29 @@ impl Project {
         }
     }
 
+    pub fn study(&self, name: &str) -> Result<&StudyCfg> {
+        self.manifest
+            .studies
+            .iter()
+            .find(|s| s.name == name)
+            .ok_or_else(|| {
+                let names: Vec<&str> = self
+                    .manifest
+                    .studies
+                    .iter()
+                    .map(|s| s.name.as_str())
+                    .collect();
+                anyhow::anyhow!(
+                    "no study named '{name}' in {MANIFEST}; studies: {}",
+                    if names.is_empty() {
+                        "none".into()
+                    } else {
+                        names.join(", ")
+                    }
+                )
+            })
+    }
+
     pub fn sim(&self, name: &str) -> Result<&SimCfg> {
         self.manifest
             .simulations
@@ -248,6 +293,25 @@ impl Manifest {
                 bail!("two simulations are named '{}'", s.name);
             }
         }
+        let mut seen = std::collections::BTreeSet::new();
+        for s in &self.studies {
+            if s.name.is_empty() || s.name.contains('/') || s.name.contains(' ') {
+                bail!(
+                    "study name '{}' must be non-empty and contain no '/' or spaces",
+                    s.name
+                );
+            }
+            if !seen.insert(&s.name) {
+                bail!("two studies are named '{}'", s.name);
+            }
+            if !matches!(s.engine.as_str(), "atomsim" | "electronsim") {
+                bail!(
+                    "study '{}': engine '{}' is not known; a study is run by atomsim or electronsim",
+                    s.name,
+                    s.engine
+                );
+            }
+        }
         Ok(())
     }
 
@@ -293,5 +357,45 @@ ssh = "me@host"
         assert_eq!(m.simulations[0].preview.as_ref().unwrap().mesh_scale, 2.0);
         assert_eq!(m.layout.unwrap().stack, "stack.toml");
         assert_eq!(m.python.interpreter, "python3");
+    }
+
+    #[test]
+    fn studies_of_other_engines() {
+        let text = r#"
+[project]
+name = "Gyroscope"
+[[study]]
+name = "structure"
+engine = "atomsim"
+file = "studies/gyroscope.json"
+device = "cpu"
+[[study]]
+name = "readout"
+engine = "electronsim"
+file = "studies/readout.cir"
+"#;
+        let m: Manifest = toml::from_str(text).unwrap();
+        m.validate().unwrap();
+        assert_eq!(m.studies.len(), 2);
+        assert_eq!(m.studies[0].device.as_deref(), Some("cpu"));
+        // written back as it was read
+        let again: Manifest = toml::from_str(&toml::to_string_pretty(&m).unwrap()).unwrap();
+        assert_eq!(again.studies[1].file, "studies/readout.cir");
+        let bad = text.replace("electronsim", "spice");
+        let m: Manifest = toml::from_str(&bad).unwrap();
+        assert!(
+            m.validate()
+                .unwrap_err()
+                .to_string()
+                .contains("atomsim or electronsim")
+        );
+        let twice = text.replace("readout\"", "structure\"");
+        let m: Manifest = toml::from_str(&twice).unwrap();
+        assert!(
+            m.validate()
+                .unwrap_err()
+                .to_string()
+                .contains("two studies")
+        );
     }
 }

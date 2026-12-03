@@ -33,8 +33,19 @@ const api = (p, body) => fetch(base + p, { method: body ? "POST" : "GET", header
 const opened = await api("/api/open", { path: project });
 // one finished run so the results view has data
 const sims = await api(`/api/p/${opened.id}/sims`);
-const job = await api(`/api/p/${opened.id}/sims/${sims[0].name}/run`, { device: "cpu", preview: !!process.env.GAMMA_UI_PREVIEW });
-for (let i = 0; i < 600; i++) { const j = await api(`/api/jobs/${job.id}`); if (["done", "failed"].includes(j.status)) { if (j.status !== "done") throw new Error(j.error); break; } await sleep(300); }
+if (sims.length) {
+  const job = await api(`/api/p/${opened.id}/sims/${sims[0].name}/run`, { device: "cpu", preview: !!process.env.GAMMA_UI_PREVIEW });
+  for (let i = 0; i < 600; i++) { const j = await api(`/api/jobs/${job.id}`); if (["done", "failed"].includes(j.status)) { if (j.status !== "done") throw new Error(j.error); break; } await sleep(300); }
+}
+// the studies whose engine is installed here (atomsim, electronsim), so their results are drawn too
+const studies = await api(`/api/p/${opened.id}/studies`);
+const studyRuns = [];
+for (const s of studies.studies ?? []) {
+  if (!studies.engines.find((e) => e.engine === s.engine)?.available) continue;
+  const r = await api(`/api/p/${opened.id}/studies/${s.name}/run`, {});
+  if (r.error) throw new Error(`study ${s.name}: ${r.error}`);
+  studyRuns.push(`${s.name} (${s.engine}) ${r.info.seconds.toFixed(2)} s`);
+}
 
 await api(`/api/p/${opened.id}/checkpoints`, { message: "First run of the fixture" });
 await api(`/api/p/${opened.id}/comments`, { text: "Transmission looks as expected for a straight wire.", object: "monitor:wire/through" });
@@ -54,9 +65,9 @@ for (const theme of ["dark", "light"]) {
   await page.waitForSelector("nav.tree .row", { timeout: 15000 });
   await page.waitForFunction(() => document.querySelector("#layout-meta")?.textContent, null, { timeout: 15000 }).catch(() => {});
   timings.push(`${theme}: project open and layout drawn ${Date.now() - tLoad} ms`);
-  for (const [key, name] of [["1", "layout"], ["2", "3d"], ["3", "setup"], ["4", "run"], ["5", "results"], ["6", "circuit"], ["7", "history"]]) {
+  for (const [key, name] of [["1", "layout"], ["2", "3d"], ["3", "setup"], ["4", "run"], ["5", "results"], ["6", "circuit"], ["7", "studies"], ["8", "history"]]) {
     await page.keyboard.press(key);
-    await sleep(name === "setup" || name === "results" ? 2500 : 1200);
+    await sleep(name === "setup" || name === "results" || name === "studies" ? 2500 : 1200);
     const sel = await page.getAttribute(`nav.tabs a[data-tab="${name}"]`, "aria-selected");
     if (sel !== "true") { failed = true; console.log(`FAIL ${theme} ${name}: tab not selected`); }
     await page.screenshot({ path: join(out, `${name}-${theme}.png`) });
@@ -67,12 +78,21 @@ for (const theme of ["dark", "light"]) {
   await page.keyboard.press("Escape");
   await page.click(".modal", { position: { x: 5, y: 5 } }).catch(() => {});
   await sleep(200);
+  // every study of the project is listed with what its file contains
+  await page.keyboard.press("7");
+  await sleep(1500);
+  const listed = await page.$$eval(".page h2", (hs) => hs.map((h) => h.textContent));
+  for (const s of studies.studies ?? []) if (!listed.includes(s.name)) { failed = true; console.log(`FAIL ${theme}: study ${s.name} is not listed (${listed.join(", ")})`); }
+  const figures = await page.$$eval(".page .figure", (f) => f.length);
+  if (studyRuns.length && !figures) { failed = true; console.log(`FAIL ${theme}: the studies ran but no result is drawn`); }
   // select a port from the tree and check the inspector follows
-  await page.keyboard.press("1");
-  await page.click("nav.tree >> text=o1");
-  await sleep(300);
-  const ref = await page.textContent(".inspector .ref");
-  if (ref?.trim() !== "port:o1") { failed = true; console.log(`FAIL ${theme}: inspector shows ${ref}`); }
+  if ((await page.$("nav.tree >> text=o1")) !== null) {
+    await page.keyboard.press("1");
+    await page.click("nav.tree >> text=o1");
+    await sleep(300);
+    const ref = await page.textContent(".inspector .ref");
+    if (ref?.trim() !== "port:o1") { failed = true; console.log(`FAIL ${theme}: inspector shows ${ref}`); }
+  }
   await page.close();
 }
 await browser.close();
@@ -80,5 +100,6 @@ hub.kill();
 const real = errors.filter((e) => !/favicon/.test(e));
 if (real.length) { failed = true; console.log("console errors:\n" + real.join("\n")); }
 console.log(`hub start ${hubStart} ms; ${timings.join("; ")}`);
+console.log(studyRuns.length ? `studies run: ${studyRuns.join(", ")}` : "studies: no engine installed here, files read only");
 console.log(failed ? "UI SMOKE TEST FAILED" : `UI smoke test passed; screenshots in ${out}`);
 process.exit(failed ? 1 : 0);

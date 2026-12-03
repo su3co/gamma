@@ -10,3 +10,16 @@ ports = "build/wire.ports.json"
 name = "wire"
 spec = "build/sims/wire.json"
 device = "cpu"
+
+[[study]]
+name = "suspended-wire"
+engine = "atomsim"
+file = "studies/suspended-wire.json"
+device = "cpu"
+description = "The wire released from its oxide over 20 um and clamped at both ends: its first four vibration modes."
+
+[[study]]
+name = "heater-driver"
+engine = "electronsim"
+file = "studies/heater-driver.cir"
+description = "A 5 V step from the driver into a 400 ohm heater behind the pad and trace capacitance."

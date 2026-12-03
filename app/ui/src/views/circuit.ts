@@ -1,6 +1,6 @@
-// Quantum circuits with lightsim-quantum: the components, connections and
-// tasks of each circuit document, a run through the lightsim-quantum program
-// with progress, and plots, bar charts and tables of the results.
+// Circuits of quantum light: the components, connections and tasks of each
+// circuit document, a run through lightsim's quantum engine with progress,
+// and plots, bar charts and tables of the results.
 
 import { store, css } from "../lib/store";
 import { enc } from "../lib/api";
@@ -30,7 +30,7 @@ export class CircuitView {
       const prog = el("span", { class: "muted small mono" });
       this.progress.set(k.name, prog);
       const results = el("div");
-      const run = el("button", { class: "link accent", disabled: !c.engine_available, title: c.engine_available ? "" : "lightsim-quantum is not installed" }, "Run");
+      const run = el("button", { class: "link accent", disabled: !c.engine_available, title: c.engine_available ? "" : "lightsim is not installed" }, "Run");
       run.addEventListener("click", async () => {
         prog.textContent = "starting…";
         try { const r = await store.hub.post(store.p(`/circuits/${enc(k.name)}/run`)); prog.textContent = `done (${r.run})`; this.renderResults(results, r.summary); }
@@ -52,29 +52,33 @@ export class CircuitView {
     }
     this.root.replaceChildren(
       el("h1", {}, "Circuit"),
-      el("p", { class: "lede" }, "Circuits of quantum light simulated with lightsim-quantum: sources of single photons or squeezed light, linear optics, detectors. Components can take their S-parameters from lightsim runs (Touchstone files)."),
-      el("p", { class: "serif" }, c?.engine_available ? `lightsim-quantum ${c.engine_version ?? ""} is installed.` : "lightsim-quantum is not installed on this machine, so circuits can be read but not run. Put the lightsim-quantum program on PATH or next to gamma."),
-      ...(items.length ? items : [el("p", { class: "serif muted" }, "This project has no circuits. Add one under [[circuit]] in gamma.toml (a lightsim-quantum document).")]));
+      el("p", { class: "lede" }, "Circuits of quantum light simulated with lightsim's quantum engine: sources of single photons or squeezed light, linear optics, detectors. Components can take their S-parameters from lightsim runs (Touchstone files)."),
+      el("p", { class: "serif" }, c?.engine_available ? `The quantum engine is installed (${c.engine} ${c.engine_version ?? ""}).` : "lightsim is not installed on this machine, so circuits can be read but not run. Install lightsim 0.1 or later, or put its program on PATH or next to gamma."),
+      ...(items.length ? items : [el("p", { class: "serif muted" }, "This project has no circuits. Add one under [[circuit]] in gamma.toml (a document of lightsim's quantum engine).")]));
   }
-  renderResults(box: HTMLElement, s: any) {
-    const grid = el("div", { class: "grid2", style: { marginTop: "12px" } });
-    for (const p of s.plots ?? []) {
-      const c = el("canvas");
-      grid.append(el("div", { class: "figure" }, el("div", { class: "cap" }, p.title), c));
-      new Plot(c).set({ x: p.x.map((v: number) => (p.xlabel === "delay" ? v * 1e12 : v)), series: p.series, xlabel: p.xlabel === "delay" ? "delay (ps)" : p.xlabel, ylabel: "" });
-    }
-    for (const b of s.bars ?? []) {
-      const c = el("canvas");
-      grid.append(el("div", { class: "figure" }, el("div", { class: "cap" }, b.title), c));
-      requestAnimationFrame(() => bars(c, b.labels, b.values));
-      new ResizeObserver(() => bars(c, b.labels, b.values)).observe(c);
-    }
-    for (const t of s.tables ?? []) {
-      grid.append(el("div", { class: "figure", style: { height: "auto", padding: "30px 14px 12px" } }, el("div", { class: "cap" }, t.title),
-        el("table", { class: "data" }, ...t.rows.map((r: string[]) => el("tr", {}, ...r.map((x) => el("td", { class: "num" }, x)))))));
-    }
-    box.replaceChildren(grid);
+  renderResults(box: HTMLElement, s: any) { renderSummary(box, s); }
+}
+
+/** Plots, bar charts and tables of a results summary (circuits and studies share the shape). */
+export function renderSummary(box: HTMLElement, s: any) {
+  const grid = el("div", { class: "grid2", style: { marginTop: "12px" } });
+  for (const p of s.plots ?? []) {
+    const c = el("canvas");
+    grid.append(el("div", { class: "figure" }, el("div", { class: "cap" }, p.title), c));
+    new Plot(c).set({ x: p.x.map((v: number) => (p.xlabel === "delay" ? v * 1e12 : v)), series: p.series, xlabel: p.xlabel === "delay" ? "delay (ps)" : p.xlabel, ylabel: "" });
   }
+  for (const b of s.bars ?? []) {
+    const c = el("canvas");
+    grid.append(el("div", { class: "figure" }, el("div", { class: "cap" }, b.title), c));
+    requestAnimationFrame(() => bars(c, b.labels, b.values));
+    new ResizeObserver(() => bars(c, b.labels, b.values)).observe(c);
+  }
+  const numeric = (x: string) => x !== "" && isFinite(Number(x));
+  for (const t of s.tables ?? []) {
+    grid.append(el("div", { class: "figure", style: { height: "auto", padding: "30px 14px 12px" } }, el("div", { class: "cap" }, t.title),
+      el("table", { class: "data" }, ...t.rows.map((r: string[]) => el("tr", {}, ...r.map((x) => el("td", { class: numeric(x) ? "num" : "mono small" }, x)))))));
+  }
+  box.replaceChildren(grid);
 }
 
 function bars(c: HTMLCanvasElement, labels: string[], values: number[]) {

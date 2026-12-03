@@ -3,6 +3,26 @@
 All notable changes to gamma. Versions follow semantic versioning; each
 section is copied into the update feed and the release notes.
 
+## [Unreleased]
+
+- Studies of two more engines in a project (`[[study]]` in `gamma.toml`):
+  atomsim for structures and MEMS (a JSON study file) and electronsim for
+  electronic circuits (a SPICE netlist). A Studies view, `gamma study` and
+  the tools `study_list`, `study_view`, `study_run`, `study_results` show
+  what a file contains, run it through the engine's program and reduce the
+  results to tables and plots (frequencies, capacitances, pull-in curves,
+  probe responses; operating points, frequency responses, transients,
+  noise). A study can have a generator script (`gamma build study:<name>`).
+- `gamma engines`, `GET /api/engines` and the tool `engines_list`: every
+  solver, the entry that runs it and whether its program is installed.
+- Quantum circuits run through lightsim itself (`lightsim quantum`, part of
+  lightsim from 0.1); the earlier separate `lightsim-quantum` program is
+  still accepted.
+- Example `examples/mems-gyroscope`: a vibratory rate gyroscope, its
+  structure in atomsim and its board read-out in electronsim.
+- Skills for atomsim and electronsim.
+- Built against lightsim with the quantum engine merged (pinned revision).
+
 ## [0.1.0] - 2026-12-01
 
 First release: an open-source workspace for photonic integrated circuits,

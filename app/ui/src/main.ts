@@ -10,13 +10,14 @@ import { SetupView } from "./views/setup";
 import { RunView } from "./views/run";
 import { ResultsView } from "./views/results";
 import { CircuitView } from "./views/circuit";
+import { StudiesView } from "./views/studies";
 import { HistoryView } from "./views/history";
 import { Tree } from "./panels/tree";
 import { Inspector } from "./panels/inspector";
 import { AgentPanel } from "./panels/agent";
 import { openSettings, startupUpdateCheck, markHealthy } from "./settings";
 
-const TABS: [Tab, string][] = [["layout", "Layout"], ["3d", "3-D"], ["setup", "Set-up"], ["run", "Run"], ["results", "Results"], ["circuit", "Circuit"], ["history", "History"]];
+const TABS: [Tab, string][] = [["layout", "Layout"], ["3d", "3-D"], ["setup", "Set-up"], ["run", "Run"], ["results", "Results"], ["circuit", "Circuit"], ["studies", "Studies"], ["history", "History"]];
 
 async function boot() {
   document.documentElement.dataset.theme = store.theme;
@@ -85,7 +86,7 @@ async function openProject(project: any, hubInfo: any) {
   status.append(conn, msg, job, cursor, el("span", {}, `gamma ${hubInfo.version}`));
   app.replaceChildren(header, el("main", { class: "work" }, el("aside", { class: "left" }, tree.root), view, el("aside", { class: "right" }, inspector.root, agent.root)), status);
 
-  const views = { layout: new LayoutView(), "3d": new View3D(), setup: new SetupView(), run: new RunView(), results: new ResultsView(), circuit: new CircuitView(), history: new HistoryView() };
+  const views = { layout: new LayoutView(), "3d": new View3D(), setup: new SetupView(), run: new RunView(), results: new ResultsView(), circuit: new CircuitView(), studies: new StudiesView(), history: new HistoryView() };
   const show = (t: Tab) => {
     tabs.forEach((a) => a.setAttribute("aria-selected", String(a.dataset.tab === t)));
     const v = (views as any)[t];
@@ -96,6 +97,7 @@ async function openProject(project: any, hubInfo: any) {
     if (t === "run") views.run.render();
     if (t === "results") { views.results.renderRuns(); views.results.load(); }
     if (t === "circuit") views.circuit.load();
+    if (t === "studies") views.studies.load();
     if (t === "history") views.history.load();
     localStorage.setItem("gamma-tab", t);
   };
@@ -122,7 +124,7 @@ async function openProject(project: any, hubInfo: any) {
     const typing = (e.target as HTMLElement).matches("input, textarea, select");
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); palette(); return; }
     if (typing) return;
-    if (/^[1-7]$/.test(e.key) && !e.metaKey && !e.ctrlKey) store.setTab(TABS[Number(e.key) - 1][0]);
+    if (/^[1-8]$/.test(e.key) && !e.metaKey && !e.ctrlKey) store.setTab(TABS[Number(e.key) - 1][0]);
     else if (e.key === "Escape") store.select(null);
     else if (e.key === "/") { e.preventDefault(); agent.input.focus(); }
   });

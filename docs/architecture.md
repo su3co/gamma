@@ -3,10 +3,11 @@
 gamma is a desktop workspace for designing, simulating and testing photonic
 integrated circuits (PICs). It covers the working loop of the Lumerical
 interface (layout and object tree, materials and layer stack, mesh, sources
-and monitors, run, results, sweeps, scripting) on top of two open solvers,
-**lightsim** (GPU FDTD) and **lightsim-quantum** (quantum light in circuits),
-and it is built so that an AI agent can do everything a person can, in the
-same project, while the person watches and steers.
+and monitors, run, results, sweeps, scripting) on top of **lightsim** (GPU
+FDTD, and quantum light in circuits), with **atomsim** for the chip's
+structures and MEMS and **electronsim** for its electronics, and it is built
+so that an AI agent can do everything a person can, in the same project,
+while the person watches and steers.
 
 This page records the components, the processes, the data formats, the
 choice of GUI technology and what the first release leaves out.
@@ -15,7 +16,8 @@ choice of GUI technology and what the first release leaves out.
 
 1. **A project is a folder of text files under git.** gdsfactory Python and
    YAML for layout, TOML for the layer stack and the project, lightsim JSON
-   for simulations, lightsim-quantum JSON for circuits. The GDS and results
+   for simulations and circuits of quantum light, atomsim JSON and SPICE
+   netlists for studies. The GDS and results
    are generated files. No binary project format, nothing a text editor or an
    agent cannot change. gamma never holds state that is not on disk.
 2. **One hub per machine owns everything that changes.** Event log, file
@@ -46,8 +48,12 @@ crates/
                  rasteriser, estimates, a runner with live progress and field
                  slices, result reduction (spectra, S-parameters, field maps),
                  devices (CPU, CUDA), the remote-worker stream protocol
-  gamma-quantum  integration point for lightsim-quantum (circuit format, runner
-                 trait); a stub until that library has a stable API
+  gamma-quantum  circuits of quantum light: the document format, lightsim's
+                 quantum engine through its program (`lightsim quantum`),
+                 summaries of the results
+  gamma-studies  studies of atomsim (structures, MEMS) and electronsim
+                 (circuits) through their programs: what a file contains,
+                 runs, summaries of the results
   gamma-render   headless rendering to PNG (layout, 3-D, set-up, fields, plots)
                  for agents, thumbnails and the CLI; no window needed
   gamma-hub      the hub: HTTP + WebSocket API, event log, file watcher, git,
@@ -63,7 +69,7 @@ app/
 python/gamma_pic a small Python helper used by project scripts: write a layout
                  (GDS + ports JSON) and a simulation spec where gamma expects them
 skills/          skills shipped to agents (gamma, gdsfactory, lightsim,
-                 lightsim-quantum)
+                 lightsim-quantum, atomsim, electronsim)
 packaging/       update feeds, Linux package repositories, release scripts
 ```
 
@@ -113,9 +119,12 @@ gamma.toml              project manifest (below)
 stack.toml              layer stack and materials
 layout/                 gdsfactory sources (*.py, *.pic.yml)
 sims/                   simulation generators (*.py) or hand-written specs (*.json)
-circuits/               lightsim-quantum circuits (*.json)
+circuits/               circuits of quantum light (*.json)
+studies/                atomsim studies (*.json), electronsim netlists (*.cir)
 build/                  generated: GDS, ports, specs (git-ignored)
 results/<sim>/<run>/    results.json (lightsim format), run.json (provenance)
+results/circuits/<name>/<run>/   results.json of a circuit run
+results/studies/<name>/<run>/    results.json, run.json, log.txt; fields/ for atomsim
 .gamma/comments.jsonl   review comments (committed)
 .gamma/local/           event log and caches (git-ignored)
 ```
@@ -145,7 +154,19 @@ run_time_scale = 0.5
 
 [[circuit]]
 name = "hom"
-file = "circuits/hom.json"          # lightsim-quantum, when available
+file = "circuits/hom.json"          # quantum light (lightsim's quantum engine)
+
+[[study]]
+name = "membrane"
+engine = "atomsim"                  # structures and MEMS: a JSON study
+file = "studies/membrane.json"
+generator = "studies/membrane.py"   # optional: writes the file
+device = "cpu"                      # optional: cpu, cuda:0, auto
+
+[[study]]
+name = "driver"
+engine = "electronsim"              # electronic circuits: a SPICE netlist
+file = "studies/driver.cir"
 
 [[remote]]                          # usually in the user's config instead
 name = "gpu-server"
@@ -265,18 +286,38 @@ layer properties and gdsfactory layer stacks are read by lightsim's layer
 (`ports="siepic"`, `read_lyp`, `technology_from_gdsfactory`); gamma does not
 expose them yet.
 
-## 5b. Solvers
+## 5b. Solvers and engines
 
-Each simulation names its solver (`solver = "fdtd"`, the default). gamma 0.1
-runs lightsim's FDTD solver; lightsim is adding a finite-element solver
-(heat, electrostatics, modes), eigenmode expansion, circuit simulation and a
-fixed-angle oblique-incidence mode. The registry (`gamma_sim::solvers`) lists
-each solver, whether this build can run it and which result kinds it
-produces; the hub refuses a simulation whose solver is not available with a
-clear message, and the views ask the summary and the result overview what to
-draw instead of assuming FDTD fields and S-parameters. Adding a solver means
-a set-up summary, a runner speaking the same worker stream, and result
-reducers for its kinds.
+gamma knows three engines, and each kind of entry in `gamma.toml` names what
+runs it:
+
+| Entry | Engine | How it runs |
+|---|---|---|
+| `[[simulation]]` (`solver = "fdtd"`, the default) | lightsim | in process, through a worker that streams progress and field slices |
+| `[[circuit]]` | lightsim's quantum engine | the `lightsim` program (`lightsim quantum run --stream`) |
+| `[[study]]` with `engine = "atomsim"` | atomsim: structures and MEMS | the `atomsim` program (`atomsim run FILE --out DIR`) |
+| `[[study]]` with `engine = "electronsim"` | electronsim: electronic circuits | the `electronsim` program (`electronsim FILE --json OUT`) |
+
+The registry (`gamma_sim::solvers`) lists each solver, the entry it belongs
+to, whether this build can run it and which result kinds it produces; the hub
+adds whether each external program is installed (`GET /api/engines`, `gamma
+engines`, the `engines_list` tool). lightsim's finite-element solver,
+eigenmode expansion and S-parameter circuits are listed as not available
+yet; the hub refuses a simulation that names one with a clear message.
+
+An external engine is found by its environment variable
+(`GAMMA_LIGHTSIM_QUANTUM`, `GAMMA_ATOMSIM`, `GAMMA_ELECTRONSIM`), then next
+to the gamma program, then on PATH. gamma reads circuit and study files
+without the engine (`gamma-quantum`, `gamma-studies`: what the file
+contains), and runs them with it. Every engine's results are reduced to the
+same summary of plots, bar charts and tables, which the interface, the CLI
+and the agent tools all show; a run's own files stay in its folder.
+
+The engines meet through files, not shared code: S-parameters as Touchstone
+(lightsim writes them, electronsim reads them as blocks), a MEMS device as a
+SPICE subcircuit that atomsim writes from a reduced-order model and
+electronsim includes, displaced geometry from atomsim into a lightsim
+simulation.
 
 ## 6. Interface
 
@@ -356,9 +397,12 @@ store them. SSH uses the person's own SSH configuration and keys.
 ## 10. Left out of the first release
 
 - Windows builds (code and packaging kept portable; no machine to test on).
-- An in-process lightsim-quantum engine: gamma runs circuit documents
-  through the `lightsim-quantum` program (`run --stream`), which keeps gamma
-  buildable without that library; an in-process API can replace it later.
+- In-process engines for circuits and studies: gamma runs circuit documents
+  through the lightsim program (`lightsim quantum run --stream`) and studies
+  through the atomsim and electronsim programs, which keeps gamma buildable
+  without those libraries; in-process APIs can replace them later.
+- Viewers for the fields of an atomsim study (displacement, stress,
+  potential): a run keeps them as `.npy` arrays and a VTK file.
 - Interactive drawing of arbitrary polygons in the layout view: layout is
   edited as gdsfactory Python or YAML (by the person or the agent), and the
   interface edits parameters, placements and connections in those files.

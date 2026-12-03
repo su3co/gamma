@@ -10,10 +10,11 @@ integrated circuits, built for AI agents.** gamma covers the working loop of
 the Lumerical interface — layout and object tree, layer stack and materials,
 mesh, sources and monitors, run, results — on top of
 [lightsim](https://github.com/su3co/lightsim), SU3 Labs' GPU FDTD solver,
-and lightsim-quantum for circuits of quantum light. The agent of
-your choice (Claude Code, Codex, or any MCP client) works in the same project
-with the same tools you use, and every view follows its edits as it makes
-them.
+with its engine for circuits of quantum light. The same project holds what a
+chip is made of besides light: its structures and MEMS, simulated by atomsim,
+and its electronics, simulated by electronsim. The agent of your choice
+(Claude Code, Codex, or any MCP client) works in the same project with the
+same tools you use, and every view follows its edits as it makes them.
 
 ![Results of a 1×2 MMI splitter: S-parameters and the field in the core plane](docs/img/results-dark.png)
 
@@ -26,19 +27,27 @@ them.
   own grid, mesh lines, sources, monitors, absorbing layers), run (progress,
   energy decay, live field slice), results (S-parameters, spectra, field maps,
   time series), history (checkpoints, layout and result diffs, review
-  comments), and quantum circuits with lightsim-quantum (HOM dips, output
-  distributions, transfer matrices). WebGL2 rendering keeps large layouts
-  interactive.
+  comments), quantum circuits (HOM dips, output distributions, transfer
+  matrices), and studies of the other engines with their tables and curves.
+  WebGL2 rendering keeps large layouts interactive.
+- **Three engines, one project**: lightsim for light (FDTD in process, and
+  circuits of quantum light), atomsim for structures and MEMS (modes,
+  electrostatic actuation and pull-in, piezoelectricity, heat, acoustics,
+  reduced-order models), electronsim for electronic circuits (SPICE analyses,
+  transmission lines, S-parameter blocks, noise). Their results connect as
+  files: S-parameters as Touchstone, a MEMS device as a SPICE subcircuit.
+  `gamma engines` lists every solver and whether it is installed.
 - **Simulation anywhere**: the CPU engine locally, NVIDIA GPUs on Linux (one
   or several), and GPU servers over SSH — design on a laptop, simulate on an
   RTX PRO 6000 or a GB10, with progress and field slices streamed back.
   Device, memory and time estimates before every run.
-- **Built for agents**: an MCP server with 31 tools (inspect layout and
+- **Built for agents**: an MCP server with 36 tools (inspect layout and
   stack, place and route gdsfactory components, set up and run simulations,
-  read results, design-rule and consistency checks, render any view as an
-  image), a CLI with the same verbs, skills for gdsfactory and lightsim, a
-  design history with a checkpoint at the end of every agent turn, and
-  click-to-reference: select a port or monitor and ask about it.
+  circuits and studies, read results, design-rule and consistency checks,
+  render any view as an image), a CLI with the same verbs, skills for
+  gdsfactory and each engine, a design history with a checkpoint at the end
+  of every agent turn, and click-to-reference: select a port or monitor and
+  ask about it.
 - **One hub per machine** owns the event log, file watching, git, jobs and
   agent processes; the desktop window, browser tabs, the CLI and the MCP
   server are its clients.
@@ -120,6 +129,27 @@ tool-neutral layout layer sets up from the GDS, the stack and the ports (it
 needs the lightsim Python package, not gdsfactory). See
 [docs/quickstart.md](docs/quickstart.md#start-from-a-gds-file).
 
+## Structures, MEMS and electronics
+
+A `[[study]]` in `gamma.toml` names a file and the engine that runs it: a
+JSON study for atomsim, a SPICE netlist for electronsim.
+
+```bash
+cd examples/mems-gyroscope
+gamma engines                       # every solver, and which engines are installed
+gamma study                         # the studies of the project
+gamma study structure --run         # atomsim: the two modes, their Coriolis coupling, the capacitances
+gamma study readout --run           # electronsim: the structure's circuit model on its board
+```
+
+The example is a vibratory rate gyroscope: atomsim reduces the silicon
+structure to a circuit model, and electronsim puts that model on a board
+with its bias, drive, traces and charge amplifiers
+([examples/mems-gyroscope](examples/mems-gyroscope/README.md)). gamma reads
+study files always and runs them when the engine's program is on PATH, next
+to gamma, or named by `GAMMA_ATOMSIM` or `GAMMA_ELECTRONSIM`. atomsim and
+electronsim are not released yet.
+
 ## Agents
 
 ```bash
@@ -149,10 +179,11 @@ A host can name a job-queue command that runs in front of the worker:
 
 ## Limitations
 
-Quantum circuits run through the
-[lightsim-quantum](https://github.com/su3co/lightsim-quantum) program when it
-is installed; live field slices during
-multi-GPU runs wait for lightsim's run hook. See [CHANGELOG.md](CHANGELOG.md).
+Quantum circuits run through the lightsim program (0.1 or later:
+`lightsim quantum`) and studies through the atomsim and electronsim programs,
+when they are installed; the fields of an atomsim study are kept as files
+(`.npy`, VTK) and not drawn yet; live field slices during multi-GPU runs wait
+for lightsim's run hook. See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

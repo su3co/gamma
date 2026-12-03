@@ -1,10 +1,12 @@
 //! # gamma-quantum
 //!
-//! gamma's integration of **lightsim-quantum**, the library for quantum light
-//! in photonic circuits. gamma talks to it through its command-line program
-//! (`lightsim-quantum run <document> --stream`), so gamma builds and runs
-//! without it; circuits can be viewed always and run when the program is
-//! installed (on PATH, next to gamma, or named by `GAMMA_LIGHTSIM_QUANTUM`).
+//! gamma's integration of **quantum light in lightsim** (`lightsim.quantum`,
+//! the library that began as lightsim-quantum). gamma talks to it through
+//! lightsim's command-line program (`lightsim quantum run <document>
+//! --stream`), so gamma builds and runs without it; circuits can be viewed
+//! always and run when the program is installed (on PATH, next to gamma, or
+//! named by `GAMMA_LIGHTSIM_QUANTUM`). The earlier separate program
+//! `lightsim-quantum` is still accepted.
 //!
 //! * [`read_circuit`] / [`view`] — what a circuit document contains
 //!   (`lightsim-quantum/1`: `circuit` with instances, connections, ports;
@@ -12,9 +14,6 @@
 //! * [`ExternalEngine`] — runs a document, streaming progress;
 //! * [`summarize`] — plots, bar charts and tables from the results (sweeps,
 //!   HOM dips, output distributions, transfer matrices, Gaussian clicks).
-//!
-//! An in-process engine (the `lightsim_quantum::spec::run` API) replaces the
-//! external program once lightsim-quantum is published.
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
@@ -259,49 +258,100 @@ pub struct Progress {
     pub elapsed: f64,
 }
 
-/// lightsim-quantum through its command-line program.
+/// The quantum engine through its command-line program: lightsim itself
+/// (`lightsim quantum run ...`; quantum light is part of lightsim from 0.1),
+/// or the earlier separate `lightsim-quantum` program.
 pub struct ExternalEngine {
     pub program: PathBuf,
+    /// Arguments before the command: `quantum` when the program is lightsim.
+    pub prefix: Vec<String>,
 }
 
 impl ExternalEngine {
-    /// `GAMMA_LIGHTSIM_QUANTUM`, then `lightsim-quantum` next to `beside` (gamma's own folder), then PATH.
+    /// The engine at `program`, told apart by its file name.
+    pub fn of(program: PathBuf) -> ExternalEngine {
+        let stem = program
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let prefix = if stem == "lightsim" {
+            vec!["quantum".to_string()]
+        } else {
+            vec![]
+        };
+        ExternalEngine { program, prefix }
+    }
+
+    /// The program named by `GAMMA_LIGHTSIM_QUANTUM` (lightsim or
+    /// lightsim-quantum); else, next to `beside` (gamma's own folder) and
+    /// then in each folder of PATH: `lightsim` when it has the quantum
+    /// commands, else `lightsim-quantum`.
     pub fn find(beside: Option<&Path>) -> Option<ExternalEngine> {
         if let Ok(p) = std::env::var("GAMMA_LIGHTSIM_QUANTUM") {
             let p = PathBuf::from(p);
-            return p.is_file().then_some(ExternalEngine { program: p });
+            return p.is_file().then(|| ExternalEngine::of(p));
         }
-        let name = if cfg!(windows) {
-            "lightsim-quantum.exe"
-        } else {
-            "lightsim-quantum"
-        };
-        if let Some(d) = beside {
-            let p = d.join(name);
-            if p.is_file() {
-                return Some(ExternalEngine { program: p });
-            }
-        }
-        std::env::var_os("PATH")
-            .and_then(|p| {
-                std::env::split_paths(&p)
-                    .map(|d| d.join(name))
-                    .find(|f| f.is_file())
-            })
-            .map(|program| ExternalEngine { program })
+        let path = std::env::var_os("PATH");
+        let dirs = beside
+            .map(|d| d.to_path_buf())
+            .into_iter()
+            .chain(path.iter().flat_map(std::env::split_paths));
+        Self::find_in(dirs)
     }
 
+    fn find_in(dirs: impl Iterator<Item = PathBuf>) -> Option<ExternalEngine> {
+        let exe = |n: &str| {
+            if cfg!(windows) {
+                format!("{n}.exe")
+            } else {
+                n.to_string()
+            }
+        };
+        for d in dirs {
+            for name in ["lightsim", "lightsim-quantum"] {
+                let p = d.join(exe(name));
+                if p.is_file() {
+                    let e = ExternalEngine::of(p);
+                    // a lightsim from before 0.1 has no quantum commands
+                    if e.prefix.is_empty() || e.version().is_some() {
+                        return Some(e);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// How the engine is called, for messages: `lightsim quantum` or `lightsim-quantum`.
+    pub fn label(&self) -> String {
+        let name = self
+            .program
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("lightsim-quantum");
+        std::iter::once(name.to_string())
+            .chain(self.prefix.iter().cloned())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// The version the program reports; `None` when it does not answer
+    /// (not the engine, or a lightsim without the quantum commands).
     pub fn version(&self) -> Option<String> {
         let out = std::process::Command::new(&self.program)
+            .args(&self.prefix)
             .arg("--version")
             .output()
             .ok()?;
-        Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (out.status.success() && !v.is_empty()).then_some(v)
     }
 
     /// Run a document; progress lines go to `on_progress`; returns the result JSON.
     pub fn run(&self, circuit: &Path, on_progress: &mut dyn FnMut(Progress)) -> Result<Value> {
         let mut child = std::process::Command::new(&self.program)
+            .args(&self.prefix)
             .arg("run")
             .arg(circuit)
             .arg("--stream")
@@ -340,7 +390,8 @@ impl ExternalEngine {
         match result {
             Some(r) if st.success() => Ok(r),
             _ => bail!(
-                "lightsim-quantum exited with {st}: {}",
+                "{} exited with {st}: {}",
+                self.label(),
                 err_text.lines().last().unwrap_or("")
             ),
         }
@@ -528,6 +579,54 @@ fn summarize_one(id: &str, t: &Value, s: &mut Summary, skip_scalars: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stand-in program: answers `--version` when its arguments are `args`.
+    #[cfg(unix)]
+    fn program(dir: &std::path::Path, name: &str, args: &str, version: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let p = dir.join(name);
+        std::fs::write(
+            &p,
+            format!(
+                "#!/bin/sh\nif [ \"$*\" = \"{args}\" ]; then echo {version}; exit 0; fi\nexit 2\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_engine_is_lightsim_when_it_has_the_quantum_commands() {
+        let new = tempfile::tempdir().unwrap();
+        let old = tempfile::tempdir().unwrap();
+        let both = tempfile::tempdir().unwrap();
+        // lightsim 0.1: `lightsim quantum --version` answers
+        program(new.path(), "lightsim", "quantum --version", "0.1.0");
+        // an earlier lightsim without the quantum commands, and the separate program
+        program(old.path(), "lightsim", "--version", "0.0.9");
+        program(old.path(), "lightsim-quantum", "--version", "0.0.3");
+        program(both.path(), "lightsim", "quantum --version", "0.1.0");
+        program(both.path(), "lightsim-quantum", "--version", "0.0.3");
+        let dirs = |d: &tempfile::TempDir| std::iter::once(d.path().to_path_buf());
+        let e = ExternalEngine::find_in(dirs(&new)).unwrap();
+        assert_eq!(
+            (e.label().as_str(), e.version().as_deref()),
+            ("lightsim quantum", Some("0.1.0"))
+        );
+        let e = ExternalEngine::find_in(dirs(&old)).unwrap();
+        assert_eq!(
+            (e.label().as_str(), e.version().as_deref()),
+            ("lightsim-quantum", Some("0.0.3"))
+        );
+        let e = ExternalEngine::find_in(dirs(&both)).unwrap();
+        assert_eq!(e.label(), "lightsim quantum");
+        // folders are tried in order
+        let e = ExternalEngine::find_in(dirs(&old).chain(dirs(&new))).unwrap();
+        assert_eq!(e.label(), "lightsim-quantum");
+        assert!(ExternalEngine::find_in(std::iter::empty()).is_none());
+    }
 
     #[test]
     fn netlist_document() {

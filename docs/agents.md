@@ -35,7 +35,9 @@ All three talk to the same hub, so the views follow whichever is working.
 | `checkpoint_create`, `checkpoint_list`, `checkpoint_diff` | Design history, layout and result diffs |
 | `comment_add` | Review comments anchored to objects and checkpoints |
 | `remotes_list` | Remote hosts |
-| `circuit_list`, `circuit_view`, `circuit_run`, `circuit_results` | Quantum circuits with lightsim-quantum |
+| `circuit_list`, `circuit_view`, `circuit_run`, `circuit_results` | Circuits of quantum light, run by lightsim's quantum engine |
+| `engines_list` | Every solver, the `gamma.toml` entry that runs it, and whether its program is installed |
+| `study_list`, `study_view`, `study_run`, `study_results` | Studies of the other engines: atomsim (structures and MEMS), electronsim (electronic circuits) |
 
 Every tool's parameters, and every `gamma` command, are listed in
 [reference.md](reference.md), generated from the program.
@@ -44,7 +46,9 @@ Every tool's parameters, and every `gamma` command, are listed in
 
 `skills/` holds the skills gamma installs for agents: `gamma` (the working
 loop and the tools), `gdsfactory-pic` (layouts), `lightsim-fdtd`
-(simulations), `lightsim-quantum` (circuits, provisional).
+(simulations), `lightsim-quantum` (circuits of quantum light), `atomsim`
+(structures and MEMS: the study file, the tools, the link to circuits) and
+`electronsim` (netlists, analyses, blocks from the other engines).
 
 ## Referring to objects
 

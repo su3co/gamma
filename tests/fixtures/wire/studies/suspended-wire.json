@@ -1,0 +1,14 @@
+{
+  "model": {
+    "grid": {"min": [0, 0, 0], "max": [20e-6, 0.45e-6, 0.22e-6], "cell": [0.25e-6, 0.15e-6, 0.11e-6]},
+    "bodies": [{"type": "box", "min": [0, 0, 0], "max": [20e-6, 0.45e-6, 0.22e-6], "material": "silicon"}]
+  },
+  "study": {
+    "type": "modal",
+    "n_modes": 4,
+    "fixed": [
+      {"region": {"min": [0, -1, -1], "max": [0, 1, 1]}},
+      {"region": {"min": [20e-6, -1, -1], "max": [20e-6, 1, 1]}}
+    ]
+  }
+}

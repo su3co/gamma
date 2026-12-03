@@ -194,6 +194,29 @@ Design-rule and consistency checks
 gamma check
 ```
 
+### `gamma engines`
+
+Solvers gamma knows, the gamma.toml entry each one runs, and which engines are installed
+
+```text
+gamma engines
+```
+
+### `gamma study`
+
+Studies of other engines (atomsim: structures and MEMS; electronsim: circuits): list them, show one, run it
+
+```text
+gamma study [<NAME>] [OPTIONS]
+```
+
+| Argument | Meaning |
+|---|---|
+| `<NAME>` | Study name (default: list the studies) |
+| `--run` | Run the study and print a summary of its results |
+| `--device <DEVICE>` | Device of an atomsim run (cpu, cuda:0, auto); default: the study's own |
+| `--results` | Print the summary of the latest run instead of what the study contains |
+
 ### `gamma view`
 
 Render a viewer to PNG: gamma view layout -o out.png [key=value ...]
@@ -345,7 +368,7 @@ gamma stop
 
 ## MCP tools
 
-`gamma mcp` serves 31 tools to an agent over standard input and output (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it makes them. Lengths are in µm unless a description says otherwise.
+`gamma mcp` serves 36 tools to an agent over standard input and output (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it makes them. Lengths are in µm unless a description says otherwise.
 
 ### `project_info`
 
@@ -598,9 +621,47 @@ Write a run's S-parameters to a file in the run's folder, in a format other tool
 | `run` | string | run id (default: the latest finished run) |
 | `sim` | string, required | simulation name |
 
+### `engines_list`
+
+Every solver gamma knows and the gamma.toml entry that runs it: lightsim FDTD ([[simulation]]), quantum light in circuits ([[circuit]]), atomsim for structures and MEMS and electronsim for electronic circuits ([[study]]). For each: what it simulates, whether gamma can run it, whether its program is installed here, and its version.
+
+No parameters.
+
+### `study_list`
+
+Studies of the project run by other engines: atomsim (structures and MEMS: a JSON study file) and electronsim (electronic circuits: a SPICE netlist with its analyses). For each: engine, file, whether the file exists, number of runs; and whether each engine is installed.
+
+No parameters.
+
+### `study_view`
+
+What one study contains, without running it. atomsim: study type and settings, grid, bodies and materials, terminals. electronsim: title, element counts, subcircuits, models, parameters, included files and analyses.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `name` | string, required | study name |
+
+### `study_run`
+
+Run a study with its engine (when installed) and wait for it; returns the run id and a summary of the results as tables and plots (atomsim: frequencies, masses, capacitances, bias sweeps; electronsim: operating point, sweeps, frequency responses in dB, transients, noise). Fields of an atomsim run are kept as .npy and VTK files in the run's folder.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `device` | string | device of an atomsim run: cpu, cuda:0 or auto (default: the study's own) |
+| `name` | string, required | study name |
+
+### `study_results`
+
+Results of a study's run (the latest by default), summarised as tables and plots, with the files the run left in its folder (results.json, log.txt; for atomsim the fields as .npy and a VTK file).
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `name` | string, required | study name |
+| `run` | string | run id (default: the latest) |
+
 ### `circuit_list`
 
-Quantum circuits of the project (lightsim-quantum) and whether the engine is installed.
+Quantum circuits of the project (run by lightsim's quantum engine) and whether the engine is installed.
 
 No parameters.
 
@@ -614,7 +675,7 @@ One quantum circuit: its components, connections, external ports, inputs and out
 
 ### `circuit_run`
 
-Run a quantum circuit with the lightsim-quantum engine (when installed) and wait for it; returns the run id and a summary of the results (plots, bar charts, tables).
+Run a quantum circuit with lightsim's quantum engine (when installed) and wait for it; returns the run id and a summary of the results (plots, bar charts, tables).
 
 | Parameter | Type | Meaning |
 |---|---|---|

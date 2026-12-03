@@ -1,10 +1,17 @@
-//! The solvers a simulation can name (`solver = "..."` in `gamma.toml`).
+//! The solvers gamma knows, across its engines.
 //!
-//! gamma 0.1 runs lightsim's FDTD solver. lightsim is adding a
-//! finite-element solver (heat, electrostatics, modes), eigenmode expansion,
-//! circuit simulation and a fixed-angle oblique-incidence mode; each will be
-//! a solver here with its own set-up summary, runner and result kinds, so the
-//! interface asks the solver what to show instead of assuming FDTD.
+//! * A `[[simulation]]` names a lightsim field solver (`solver = "fdtd"`,
+//!   the default). gamma runs lightsim's FDTD solver in process; lightsim's
+//!   finite-element solver (heat, electrostatics, modes), eigenmode
+//!   expansion and S-parameter circuits are not wired into gamma yet.
+//! * A `[[circuit]]` is a circuit of quantum light, run by lightsim's
+//!   quantum engine (`lightsim quantum`).
+//! * A `[[study]]` names its engine: `atomsim` (structures and MEMS) or
+//!   `electronsim` (electronic circuits).
+//!
+//! The engines of circuits and studies are separate programs: gamma reads
+//! their files always and runs them when the program is installed. The hub
+//! reports which are (`/api/engines`).
 
 use serde::Serialize;
 
@@ -13,7 +20,14 @@ pub struct SolverInfo {
     pub id: &'static str,
     pub name: &'static str,
     pub engine: &'static str,
+    /// The `gamma.toml` entry that uses it: `simulation`, `circuit` or `study`.
+    pub entry: &'static str,
+    /// gamma can run it (for an external engine: when its program is installed).
     pub available: bool,
+    /// The engine is a separate program, found on PATH or next to gamma.
+    pub external: bool,
+    /// What it simulates, in a few words.
+    pub domain: &'static str,
     /// Result kinds the results view can show for this solver.
     pub results: &'static [&'static str],
 }
@@ -23,7 +37,10 @@ pub const SOLVERS: &[SolverInfo] = &[
         id: "fdtd",
         name: "FDTD",
         engine: "lightsim",
+        entry: "simulation",
         available: true,
+        external: false,
+        domain: "light in integrated optics: fields, spectra, S-parameters",
         results: &[
             "sparams",
             "spectrum",
@@ -37,29 +54,61 @@ pub const SOLVERS: &[SolverInfo] = &[
         id: "fem",
         name: "Finite elements (heat, electrostatics, modes)",
         engine: "lightsim",
+        entry: "simulation",
         available: false,
+        external: false,
+        domain: "heaters, electrodes and waveguide modes",
         results: &[],
     },
     SolverInfo {
         id: "eme",
         name: "Eigenmode expansion",
         engine: "lightsim",
+        entry: "simulation",
         available: false,
+        external: false,
+        domain: "long, slowly varying devices",
         results: &[],
     },
     SolverInfo {
         id: "circuit",
         name: "Circuit (S-parameter networks)",
         engine: "lightsim",
+        entry: "simulation",
         available: false,
+        external: false,
+        domain: "photonic circuits of S-parameter blocks",
         results: &[],
     },
     SolverInfo {
         id: "quantum",
-        name: "Quantum circuits",
-        engine: "lightsim-quantum",
-        available: false,
-        results: &[],
+        name: "Quantum light in circuits",
+        engine: "lightsim",
+        entry: "circuit",
+        available: true,
+        external: true,
+        domain: "single photons, squeezed light, interference, detection statistics",
+        results: &["plots", "bars", "tables"],
+    },
+    SolverInfo {
+        id: "atomsim",
+        name: "Structures and MEMS",
+        engine: "atomsim",
+        entry: "study",
+        available: true,
+        external: true,
+        domain: "mechanics, vibration modes, electrostatic actuation and pull-in, piezoelectricity, heat, acoustics, reduced-order models for circuits",
+        results: &["tables", "plots", "fields"],
+    },
+    SolverInfo {
+        id: "electronsim",
+        name: "Electronic circuits",
+        engine: "electronsim",
+        entry: "study",
+        available: true,
+        external: true,
+        domain: "SPICE netlists: operating point, sweeps, small-signal, transient, noise, transmission lines, S-parameter blocks",
+        results: &["tables", "plots"],
     },
 ];
 
@@ -67,9 +116,15 @@ pub fn get(id: &str) -> Option<&'static SolverInfo> {
     SOLVERS.iter().find(|s| s.id == id)
 }
 
-/// Check that a simulation's solver can run in this build.
+/// Check that a `[[simulation]]`'s solver can run in this build.
 pub fn require(id: &str) -> anyhow::Result<&'static SolverInfo> {
     match get(id) {
+        Some(s) if s.entry != "simulation" => anyhow::bail!(
+            "{} ({}) is not the solver of a [[simulation]]: it runs a [[{}]] entry of gamma.toml",
+            s.name,
+            s.engine,
+            s.entry
+        ),
         Some(s) if s.available => Ok(s),
         Some(s) => anyhow::bail!(
             "the {} solver ({}) is not available in gamma {} yet",
@@ -79,7 +134,36 @@ pub fn require(id: &str) -> anyhow::Result<&'static SolverInfo> {
         ),
         None => anyhow::bail!(
             "unknown solver '{id}'; known: {}",
-            SOLVERS.iter().map(|s| s.id).collect::<Vec<_>>().join(", ")
+            SOLVERS
+                .iter()
+                .filter(|s| s.entry == "simulation")
+                .map(|s| s.id)
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_simulation_names_a_field_solver() {
+        assert_eq!(require("fdtd").unwrap().engine, "lightsim");
+        assert!(
+            require("fem")
+                .unwrap_err()
+                .to_string()
+                .contains("not available")
+        );
+        let e = require("atomsim").unwrap_err().to_string();
+        assert!(e.contains("[[study]]"), "{e}");
+        let e = require("spice").unwrap_err().to_string();
+        assert!(e.contains("fdtd") && !e.contains("electronsim"), "{e}");
+        let mut ids: Vec<&str> = SOLVERS.iter().map(|s| s.id).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), SOLVERS.len());
     }
 }
