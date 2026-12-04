@@ -148,6 +148,28 @@ pub fn run(
         Device::Portable { api, gpu } => {
             #[cfg(feature = "wgpu")]
             {
+                let api = match api {
+                    crate::devices::GpuApi::Vulkan => lightsim_wgpu::Api::Vulkan,
+                    crate::devices::GpuApi::Metal => lightsim_wgpu::Api::Metal,
+                };
+                // A field larger than one buffer of the device (2 GiB on most drivers, however much
+                // memory the GPU has) runs in several slabs on it: lightsim's own loop, as for
+                // several CUDA cards, without the live view.
+                let grid = sim.build_grid()?;
+                if lightsim_wgpu::slab_devices(grid.n(), api, &[*gpu])?.len() > 1 {
+                    let dt = sim.time_step(&grid)?;
+                    emit(Msg::Plan {
+                        cells: grid.num_cells(),
+                        steps: (sim.run_time / dt).ceil() as usize,
+                        dt,
+                        memory_bytes: crate::setup::memory_estimate(sim, &grid),
+                        device: cfg.device.label(),
+                    });
+                    let opts = lightsim_core::run::RunOptions {
+                        progress_every: 200,
+                    };
+                    return lightsim_wgpu::run(sim, api, &[*gpu], &opts);
+                }
                 let plan = compile(sim, &CompileOptions::default())?;
                 emit(Msg::Plan {
                     cells: plan.grid.num_cells(),
@@ -156,10 +178,6 @@ pub fn run(
                     memory_bytes: plan.memory_bytes() as u64,
                     device: cfg.device.label(),
                 });
-                let api = match api {
-                    crate::devices::GpuApi::Vulkan => lightsim_wgpu::Api::Vulkan,
-                    crate::devices::GpuApi::Metal => lightsim_wgpu::Api::Metal,
-                };
                 let be = lightsim_wgpu::WgpuBackend::new(plan, api, *gpu)?;
                 drive(Box::new(be), sim, cfg, cancel, emit)
             }
@@ -392,6 +410,59 @@ mod tests {
         assert!(msgs.iter().any(|m| matches!(m, Msg::Progress { .. })));
     }
 
+    /// The two GPU tests set and read the process environment: one at a time.
+    static ONE_GPU_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// A grid whose field does not fit one buffer of a Vulkan or Metal
+    /// device runs on it in slabs. The limit is lowered for the test
+    /// (`LIGHTSIM_WGPU_MAX_BUFFER`), so that the small fixture needs three
+    /// slabs; the result is the CPU's. Runs on the device named by
+    /// `GAMMA_TEST_DEVICE` when that is a Vulkan or Metal device.
+    #[cfg(feature = "wgpu")]
+    #[test]
+    fn a_grid_larger_than_one_buffer_runs_in_slabs_on_a_gpu() {
+        let Ok(named) = std::env::var("GAMMA_TEST_DEVICE") else {
+            eprintln!("GAMMA_TEST_DEVICE is not set: skipping");
+            return;
+        };
+        if !(named.starts_with("vulkan") || named.starts_with("metal")) {
+            eprintln!("{named} is not a Vulkan or Metal device: skipping");
+            return;
+        }
+        let _one = ONE_GPU_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let sim = crate::setup::tests::wire();
+        let n = sim.build_grid().unwrap().n();
+        let bytes = 4 * n[1] * n[2] * (n[0].div_ceil(3) + 2);
+        // SAFETY: the other test that reads the environment waits on the lock above
+        unsafe { std::env::set_var("LIGHTSIM_WGPU_MAX_BUFFER", bytes.to_string()) };
+        let cfg = RunConfig {
+            device: Device::parse(&named).unwrap(),
+            slice: None,
+            every_s: 0.0,
+        };
+        let mut plan = None;
+        let res = run(&sim, &cfg, Arc::new(AtomicBool::new(false)), &mut |m| {
+            if let Msg::Plan { cells, .. } = m {
+                plan = Some(cells);
+            }
+        });
+        unsafe { std::env::remove_var("LIGHTSIM_WGPU_MAX_BUFFER") };
+        let res = res.unwrap();
+        eprintln!("ran on {}", res.stats.backend);
+        assert_eq!(
+            res.stats.backend.matches(" + ").count(),
+            2,
+            "three slabs expected"
+        );
+        assert_eq!(plan, Some(n[0] * n[1] * n[2]));
+        let reference = lightsim_core::run_cpu(&sim).unwrap();
+        let off = (res.flux["through"].iter().zip(&reference.flux["through"]))
+            .map(|(x, y)| (x - y).abs() / y.abs().max(1e-30))
+            .fold(0.0, f64::max);
+        eprintln!("flux differs from the CPU by {off:.1e}");
+        assert!(off < 1e-3, "flux differs by {off:.1e}");
+    }
+
     /// The live run on a GPU against the CPU. It runs on the device named by
     /// `GAMMA_TEST_DEVICE` (`vulkan:0`, `metal:0`, `cuda:0`) and passes
     /// without running when none is named: a test run must not take a GPU
@@ -402,6 +473,7 @@ mod tests {
             eprintln!("GAMMA_TEST_DEVICE is not set: skipping");
             return;
         };
+        let _one = ONE_GPU_TEST.lock().unwrap_or_else(|e| e.into_inner());
         let sim = crate::setup::tests::wire();
         let mut msgs = vec![];
         let cfg = RunConfig {

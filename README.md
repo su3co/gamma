@@ -191,9 +191,11 @@ A host can name a job-queue command that runs in front of the worker:
 
 Quantum circuits run through the lightsim program (0.1 or later:
 `lightsim quantum`) and studies through the atomsim and electronsim programs,
-when they are installed; the fields of an atomsim study are kept as files
-(`.npy`, VTK) and not drawn yet; live field slices during multi-GPU runs wait
-for lightsim's run hook. See [CHANGELOG.md](CHANGELOG.md).
+when they are installed. Live field slices wait for lightsim's run hook in
+runs that are split: over several GPUs, or over several slabs of one Vulkan
+or Metal GPU (a grid whose fields exceed one buffer of the device, which
+gamma then splits by itself); such runs show their progress only. See
+[CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

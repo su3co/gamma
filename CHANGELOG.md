@@ -28,13 +28,18 @@ section is copied into the update feed and the release notes.
   cards. On the MMI example (4.6 million cells) an integrated Radeon takes
   15 s where its 32 CPU threads take 64 s, and an M4 Pro 31 s against 49 s.
 - The device of an atomsim study offers the GPUs of the machine.
-- Built with lightsim 0.1.1 (b2b4d698): a run split over several GPUs gives
-  the result of one where a polygon goes through the cut between them (it
-  was 2e-3 off in the transmitted flux of a wire); a device name (`vulkan:0`)
-  means the same GPU for as long as the hub runs (one driver stopped listing
-  its GPU after a dozen requests, and the name then meant the software
-  device); an NVIDIA GB10 is refused through Vulkan at once, with the
-  reason, instead of after a minute.
+- Built with lightsim 5b0c0041 (0.1.1 and the split of large grids): a run
+  split over several GPUs gives the result of one where a polygon goes
+  through the cut between them (it was 2e-3 off in the transmitted flux of a
+  wire); a device name (`vulkan:0`) means the same GPU for as long as the
+  hub runs (one driver stopped listing its GPU after a dozen requests, and
+  the name then meant the software device); an NVIDIA GB10 is refused
+  through Vulkan at once, with the reason, instead of after a minute.
+- A simulation whose fields do not fit one buffer of a Vulkan or Metal GPU
+  (2 GiB a field on most drivers, whatever the GPU's memory) runs on that
+  GPU in slabs instead of being refused: an integrated GPU that shares the
+  machine's memory takes grids of billions of cells. Such a run shows its
+  progress but not the live field view.
 - The engines install with pip (`pip install lightsim atomsim electronsim`
   in the project's Python environment): each package carries its command,
   and gamma looks for an engine's program beside the interpreter that
