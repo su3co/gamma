@@ -11,7 +11,7 @@ viewers read.
 
 ```bash
 python3 -m venv ~/.venvs/gamma
-~/.venvs/gamma/bin/pip install gdsfactory "lightsim @ git+https://github.com/su3co/lightsim" ./python   # from the gamma checkout
+~/.venvs/gamma/bin/pip install gdsfactory lightsim ./python   # from the gamma checkout
 ```
 
 In `examples/mmi-splitter/gamma.toml`, point `[python] interpreter` at it
@@ -111,8 +111,9 @@ them out, and lightsim's `SParameters.from_touchstone` and
 A project can hold studies of two more engines, each named under `[[study]]`
 in `gamma.toml` with its file: a JSON study for atomsim (structures and
 MEMS), a SPICE netlist for electronsim (electronic circuits). `gamma engines`
-lists every solver and whether its program is installed here; the Studies
-view, `gamma study` and the `study_*` tools show what a file contains, run it
+lists every solver and whether its program is installed here (`pip install
+atomsim electronsim` in the project's Python environment installs the two);
+the Studies view, `gamma study` and the `study_*` tools show what a file contains, run it
 and draw its results.
 
 ```bash

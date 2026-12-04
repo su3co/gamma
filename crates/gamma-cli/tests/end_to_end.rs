@@ -41,6 +41,14 @@ fn start_hub_with(dir: &Path, more: &[(&str, PathBuf)]) -> Hub {
     cmd.args(["hub", "--port", "0"])
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    // the engines of a test are the ones it names, not this machine's
+    for k in [
+        "GAMMA_ATOMSIM",
+        "GAMMA_ELECTRONSIM",
+        "GAMMA_LIGHTSIM_QUANTUM",
+    ] {
+        cmd.env_remove(k);
+    }
     for (k, v) in &env {
         cmd.env(k, v);
     }
@@ -310,6 +318,119 @@ fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
     p
+}
+
+/// An engine installed with pip is a program in the project's Python
+/// environment, beside the interpreter `gamma.toml` names: gamma finds it
+/// there for that project, with nothing on PATH and no variable set.
+#[cfg(unix)]
+#[test]
+fn engines_of_the_projects_python_environment() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("proj");
+    std::fs::create_dir_all(root.join("studies")).unwrap();
+    std::fs::create_dir_all(root.join(".venv/bin")).unwrap();
+    std::fs::write(
+        root.join("gamma.toml"),
+        r#"[project]
+name = "Beam"
+
+[python]
+interpreter = ".venv/bin/python"
+
+[[study]]
+name = "beam"
+engine = "atomsim"
+file = "studies/beam.json"
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("studies/beam.json"),
+        r#"{"model": {}, "study": {"type": "modal"}}"#,
+    )
+    .unwrap();
+    let program = script(
+        &root.join(".venv/bin"),
+        "atomsim",
+        r#"if [ "$1" = --version ]; then echo "atomsim 7.7.7"; exit 0; fi
+mkdir -p "$4"
+echo "{\"device\": \"$6 (stand-in)\", \"mass\": 4.66e-12, \"frequencies\": [270.1e3, 1.69e6], \"grid\": {\"nodes\": [11, 3, 3]}}" > "$4/meta.json""#,
+    );
+    script(
+        &root.join(".venv/bin"),
+        "lightsim",
+        r#"if [ "$1 $2" = "quantum --version" ]; then echo "0.7.7"; exit 0; fi; exit 2"#,
+    );
+    let hub = start_hub(d.path());
+    let id = hub.post("/api/open", json!({"path": root}))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let engine = |list: &Value, id: &str| {
+        list["engines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["id"] == id)
+            .unwrap_or_else(|| panic!("no {id} in {list}"))
+            .clone()
+    };
+    // asked for the project, the engines of its environment are installed
+    let mine = hub.get(&format!("/api/engines?project={id}"));
+    let a = engine(&mine, "atomsim");
+    assert_eq!(
+        (&a["installed"], &a["version"]),
+        (&json!(true), &json!("7.7.7")),
+        "{mine}"
+    );
+    assert_eq!(a["program"], json!(program.to_string_lossy()));
+    let q = engine(&mine, "quantum");
+    assert_eq!(
+        (&q["installed"], &q["version"]),
+        (&json!(true), &json!("0.7.7")),
+        "{mine}"
+    );
+    // asked for no project, they are not this machine's: whatever it has is another program
+    let all = hub.get("/api/engines");
+    assert_ne!(engine(&all, "atomsim")["program"], a["program"]);
+    // the project's studies and circuits say the same, and a study runs
+    let list = hub.get(&format!("/api/p/{id}/studies"));
+    let row = list["engines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["engine"] == "atomsim")
+        .unwrap();
+    assert_eq!(
+        (&row["available"], &row["version"]),
+        (&json!(true), &json!("7.7.7")),
+        "{list}"
+    );
+    let circuits = hub.get(&format!("/api/p/{id}/circuits"));
+    assert_eq!(circuits["engine"], "lightsim quantum", "{circuits}");
+    let r = hub.post(&format!("/api/p/{id}/studies/beam/run"), json!({}));
+    assert!(
+        r["info"]["device"]
+            .as_str()
+            .unwrap()
+            .ends_with("(stand-in)"),
+        "{r}"
+    );
+    // the command line asks for its project
+    let out = Command::new(GAMMA)
+        .args(["engines", "--json"])
+        .current_dir(&root)
+        .envs(hub.env.iter().map(|(k, v)| (k.clone(), v.clone())))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(engine(&v, "atomsim")["version"], "7.7.7");
 }
 
 /// Studies of the other engines through the hub, the command line and the

@@ -53,7 +53,7 @@ export class CircuitView {
     this.root.replaceChildren(
       el("h1", {}, "Circuit"),
       el("p", { class: "lede" }, "Circuits of quantum light simulated with lightsim's quantum engine: sources of single photons or squeezed light, linear optics, detectors. Components can take their S-parameters from lightsim runs (Touchstone files)."),
-      el("p", { class: "serif" }, c?.engine_available ? `The quantum engine is installed (${c.engine} ${c.engine_version ?? ""}).` : "lightsim is not installed on this machine, so circuits can be read but not run. Install lightsim 0.1 or later, or put its program on PATH or next to gamma."),
+      el("p", { class: "serif" }, c?.engine_available ? `The quantum engine is installed (${c.engine} ${c.engine_version ?? ""}).` : "lightsim is not installed, so circuits can be read but not run. Install lightsim 0.1 or later (pip install lightsim) in the project's Python environment or on PATH."),
       ...(items.length ? items : [el("p", { class: "serif muted" }, "This project has no circuits. Add one under [[circuit]] in gamma.toml (a document of lightsim's quantum engine).")]));
   }
   renderResults(box: HTMLElement, s: any) { renderSummary(box, s); }

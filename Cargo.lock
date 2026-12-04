@@ -2681,8 +2681,8 @@ dependencies = [
 
 [[package]]
 name = "lightsim-core"
-version = "0.1.0"
-source = "git+https://github.com/su3co/lightsim?rev=0198ca27b1a55bf2fa874b38a35512135eb71640#0198ca27b1a55bf2fa874b38a35512135eb71640"
+version = "0.1.1"
+source = "git+https://github.com/su3co/lightsim?rev=b2b4d698f62e3b37d8f2eda3344de4578af32189#b2b4d698f62e3b37d8f2eda3344de4578af32189"
 dependencies = [
  "anyhow",
  "i_overlay",
@@ -2696,8 +2696,8 @@ dependencies = [
 
 [[package]]
 name = "lightsim-cuda"
-version = "0.1.0"
-source = "git+https://github.com/su3co/lightsim?rev=0198ca27b1a55bf2fa874b38a35512135eb71640#0198ca27b1a55bf2fa874b38a35512135eb71640"
+version = "0.1.1"
+source = "git+https://github.com/su3co/lightsim?rev=b2b4d698f62e3b37d8f2eda3344de4578af32189#b2b4d698f62e3b37d8f2eda3344de4578af32189"
 dependencies = [
  "anyhow",
  "cuda-core",
@@ -2709,8 +2709,8 @@ dependencies = [
 
 [[package]]
 name = "lightsim-wgpu"
-version = "0.1.0"
-source = "git+https://github.com/su3co/lightsim?rev=0198ca27b1a55bf2fa874b38a35512135eb71640#0198ca27b1a55bf2fa874b38a35512135eb71640"
+version = "0.1.1"
+source = "git+https://github.com/su3co/lightsim?rev=b2b4d698f62e3b37d8f2eda3344de4578af32189#b2b4d698f62e3b37d8f2eda3344de4578af32189"
 dependencies = [
  "anyhow",
  "lightsim-core",

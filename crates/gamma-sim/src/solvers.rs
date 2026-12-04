@@ -24,7 +24,8 @@ pub struct SolverInfo {
     pub entry: &'static str,
     /// gamma can run it (for an external engine: when its program is installed).
     pub available: bool,
-    /// The engine is a separate program, found on PATH or next to gamma.
+    /// The engine is a separate program, found in the project's Python
+    /// environment, next to gamma or on PATH.
     pub external: bool,
     /// What it simulates, in a few words.
     pub domain: &'static str,

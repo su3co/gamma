@@ -311,8 +311,11 @@ eigenmode expansion and S-parameter circuits are listed as not available
 yet; the hub refuses a simulation that names one with a clear message.
 
 An external engine is found by its environment variable
-(`GAMMA_LIGHTSIM_QUANTUM`, `GAMMA_ATOMSIM`, `GAMMA_ELECTRONSIM`), then next
-to the gamma program, then on PATH. gamma reads circuit and study files
+(`GAMMA_LIGHTSIM_QUANTUM`, `GAMMA_ATOMSIM`, `GAMMA_ELECTRONSIM`), then in
+the project's Python environment (beside the interpreter `gamma.toml`
+names, where `pip install lightsim atomsim electronsim` puts the three
+programs), then next to the gamma program, then on PATH. `gamma engines`
+shows the program it found for each. gamma reads circuit and study files
 without the engine (`gamma-quantum`, `gamma-studies`: what the file
 contains), and runs them with it. Every engine's results are reduced to the
 same summary of plots, bar charts and tables, which the interface, the CLI

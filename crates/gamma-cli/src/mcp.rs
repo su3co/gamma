@@ -504,7 +504,7 @@ impl Server {
             "checkpoint_diff" => jtext(&c.get(&self.p(&format!("/checkpoints/diff?{}", q(args, &["a", "b"]))))?),
             "comment_add" => jtext(&c.post(&self.p("/comments"), json!({"text": args["text"], "object": args["object"], "checkpoint": args["checkpoint"]}))?),
             "remotes_list" => jtext(&c.get("/api/remotes")?),
-            "engines_list" => jtext(&c.get("/api/engines")?),
+            "engines_list" => jtext(&c.get(&format!("/api/engines?project={}", self.project))?),
             "study_list" => jtext(&c.get(&self.p("/studies"))?),
             "study_view" => jtext(&c.get(&self.p(&format!("/studies/{}", enc(args["name"].as_str().context("name required")?))))?),
             "study_run" => jtext(&c.post(&self.p(&format!("/studies/{}/run", enc(args["name"].as_str().context("name required")?))), match args["device"].as_str() { Some(d) => json!({"device": d}), None => json!({}) })?),

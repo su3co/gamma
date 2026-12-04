@@ -1175,14 +1175,26 @@ async fn agent_stop(State(hub): State<Hub>, Path(id): Path<String>) -> R<Json<Va
     Ok(Json(json!({"stopped": true})))
 }
 
-fn quantum_engine(hub: &Hub) -> Option<gamma_quantum::ExternalEngine> {
-    gamma_quantum::ExternalEngine::find(hub.worker.parent())
+/// Where an engine's program is looked for before PATH: in the project's
+/// Python environment (`pip install` puts `lightsim`, `atomsim` and
+/// `electronsim` there), then next to gamma.
+fn engine_folders(hub: &Hub, project: Option<&gamma_core::Project>) -> Vec<std::path::PathBuf> {
+    let mut v = project.map(|p| p.python_programs()).unwrap_or_default();
+    v.extend(hub.worker.parent().map(|d| d.to_path_buf()));
+    v
+}
+
+fn quantum_engine(
+    hub: &Hub,
+    project: Option<&gamma_core::Project>,
+) -> Option<gamma_quantum::ExternalEngine> {
+    gamma_quantum::ExternalEngine::find(&engine_folders(hub, project))
 }
 
 async fn circuits(State(hub): State<Hub>, Path(id): Path<String>) -> R<Json<Value>> {
     let ps = proj(&hub, &id)?;
     let p = ps.snapshot();
-    let engine = quantum_engine(&hub);
+    let engine = quantum_engine(&hub, Some(&p));
     Ok(Json(json!({
         "circuits": p.manifest.circuits,
         "engine": engine.as_ref().map(|e| e.label()),
@@ -1217,7 +1229,7 @@ async fn circuit_run(
     headers: HeaderMap,
 ) -> R<Json<Value>> {
     let ps = proj(&hub, &id)?;
-    let engine = quantum_engine(&hub).ok_or_else(|| bad("lightsim is not installed: put the lightsim program (0.1 or later, which has the quantum commands) on PATH, next to gamma, or name it in GAMMA_LIGHTSIM_QUANTUM"))?;
+    let engine = quantum_engine(&hub, Some(&ps.snapshot())).ok_or_else(|| bad("lightsim is not installed: `pip install lightsim` in the project's Python environment (0.1 or later, which has the quantum commands), or put the lightsim program on PATH or next to gamma, or name it in GAMMA_LIGHTSIM_QUANTUM"))?;
     let path = circuit_path(&ps, &name)?;
     let a = actor(&headers);
     let run = crate::jobs::run_id();
@@ -1290,14 +1302,19 @@ async fn circuit_results(
     ))
 }
 
-fn study_engine(hub: &Hub, kind: gamma_studies::Kind) -> Option<gamma_studies::Engine> {
-    gamma_studies::Engine::find(kind, hub.worker.parent())
+fn study_engine(
+    hub: &Hub,
+    project: Option<&gamma_core::Project>,
+    kind: gamma_studies::Kind,
+) -> Option<gamma_studies::Engine> {
+    gamma_studies::Engine::find(kind, &engine_folders(hub, project))
 }
 
 /// Every solver gamma knows, and for the engines that are separate programs
-/// whether each is installed here.
-fn engines_info(hub: &Hub) -> Value {
-    let quantum = quantum_engine(hub);
+/// whether each is installed here (for a project: in its Python environment
+/// too).
+fn engines_info(hub: &Hub, project: Option<&gamma_core::Project>) -> Value {
+    let quantum = quantum_engine(hub, project);
     let rows: Vec<Value> = gamma_sim::solvers::SOLVERS
         .iter()
         .map(|s| {
@@ -1318,7 +1335,7 @@ fn engines_info(hub: &Hub) -> Value {
             } else {
                 let e = gamma_studies::Kind::parse(s.id)
                     .ok()
-                    .and_then(|k| study_engine(hub, k));
+                    .and_then(|k| study_engine(hub, project, k));
                 (
                     e.is_some(),
                     e.as_ref().and_then(|e| e.version()),
@@ -1334,8 +1351,14 @@ fn engines_info(hub: &Hub) -> Value {
     json!({"engines": rows})
 }
 
-async fn engines(State(hub): State<Hub>) -> R<Json<Value>> {
-    Ok(Json(blocking(move || Ok(engines_info(&hub))).await?))
+async fn engines(State(hub): State<Hub>, Query(q): Q) -> R<Json<Value>> {
+    let project = match q.get("project") {
+        Some(id) => Some(proj(&hub, id)?.snapshot()),
+        None => None,
+    };
+    Ok(Json(
+        blocking(move || Ok(engines_info(&hub, project.as_ref()))).await?,
+    ))
 }
 
 fn study_runs(root: &std::path::Path, name: &str) -> Vec<String> {
@@ -1359,7 +1382,7 @@ async fn studies(State(hub): State<Hub>, Path(id): Path<String>) -> R<Json<Value
         let engines: Vec<Value> = gamma_studies::Kind::all()
             .iter()
             .map(|k| {
-                let e = study_engine(&hub, *k);
+                let e = study_engine(&hub, Some(&p), *k);
                 json!({"engine": k.name(), "available": e.is_some(), "version": e.as_ref().and_then(|e| e.version())})
             })
             .collect();
@@ -1430,9 +1453,9 @@ async fn study_run(
 ) -> R<Json<Value>> {
     let ps = proj(&hub, &id)?;
     let (cfg, kind, path) = study_cfg(&ps, &name)?;
-    let engine = study_engine(&hub, kind).ok_or_else(|| {
+    let engine = study_engine(&hub, Some(&ps.snapshot()), kind).ok_or_else(|| {
         bad(format!(
-            "{0} is not installed: put the {0} program on PATH, next to gamma, or name it in {1}",
+            "{0} is not installed: `pip install {0}` in the project's Python environment, or put the {0} program on PATH or next to gamma, or name it in {1}",
             kind.name(),
             kind.env()
         ))

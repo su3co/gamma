@@ -35,9 +35,9 @@ gamma-quantum = { path = "crates/gamma-quantum" }
 gamma-studies = { path = "crates/gamma-studies" }
 gamma-render = { path = "crates/gamma-render" }
 gamma-hub = { path = "crates/gamma-hub" }
-lightsim-core = { git = "https://github.com/su3co/lightsim", rev = "0198ca27b1a55bf2fa874b38a35512135eb71640" }
-lightsim-cuda = { git = "https://github.com/su3co/lightsim", rev = "0198ca27b1a55bf2fa874b38a35512135eb71640" }
-lightsim-wgpu = { git = "https://github.com/su3co/lightsim", rev = "0198ca27b1a55bf2fa874b38a35512135eb71640" }
+lightsim-core = { git = "https://github.com/su3co/lightsim", rev = "b2b4d698f62e3b37d8f2eda3344de4578af32189" }
+lightsim-cuda = { git = "https://github.com/su3co/lightsim", rev = "b2b4d698f62e3b37d8f2eda3344de4578af32189" }
+lightsim-wgpu = { git = "https://github.com/su3co/lightsim", rev = "b2b4d698f62e3b37d8f2eda3344de4578af32189" }
 cuda-core = { git = "https://github.com/NVIDIA/cuda-rust.git", rev = "8046b9e9d696d5ea8e7c068d73061bf8b9b64f64" }
 num-complex = "0.4"
 serde = { version = "1", features = ["derive"] }

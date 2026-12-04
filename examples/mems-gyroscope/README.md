@@ -11,7 +11,8 @@ Coriolis force carries the driven motion into the sense mode, and two charge
 amplifiers read the sense electrodes.
 
 ```bash
-gamma engines                    # atomsim and electronsim must be installed to run the studies
+pip install atomsim electronsim  # the two engines, in the project's Python environment or on PATH
+gamma engines                    # says which engines are installed, and where
 gamma study                      # the two studies
 gamma study structure --run      # atomsim, about 15 s on a CPU
 gamma study readout --run        # electronsim, a few milliseconds

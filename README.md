@@ -102,7 +102,7 @@ Docker container). Signed releases with automatic updates are planned:
 
 ```bash
 git clone https://github.com/su3co/gamma && cd gamma        # if you have not already
-python3 -m venv .venv && .venv/bin/pip install gdsfactory "lightsim @ git+https://github.com/su3co/lightsim" ./python
+python3 -m venv .venv && .venv/bin/pip install gdsfactory lightsim ./python
 cargo build --release -p gamma-cli
 cd examples/mmi-splitter
 sed -i.bak 's|interpreter = "python3"|interpreter = "../../.venv/bin/python"|' gamma.toml
@@ -147,9 +147,18 @@ The example is a vibratory rate gyroscope: atomsim reduces the silicon
 structure to a circuit model, and electronsim puts that model on a board
 with its bias, drive, traces and charge amplifiers
 ([examples/mems-gyroscope](examples/mems-gyroscope/README.md)). gamma reads
-study files always and runs them when the engine's program is on PATH, next
-to gamma, or named by `GAMMA_ATOMSIM` or `GAMMA_ELECTRONSIM`. atomsim and
-electronsim are not released yet.
+study files always and runs them when the engine is installed:
+
+```bash
+pip install atomsim electronsim     # in the project's Python environment
+```
+
+gamma looks for the `atomsim` and `electronsim` programs beside the
+interpreter that `[python] interpreter` in `gamma.toml` names, which is
+where pip puts them, then next to gamma and on PATH; `GAMMA_ATOMSIM` and
+`GAMMA_ELECTRONSIM` name a program outright. Quantum circuits
+(`[[circuit]]`) run with the `lightsim` program, found the same way
+(`pip install lightsim`).
 
 ## Agents
 

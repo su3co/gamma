@@ -24,7 +24,7 @@ pub use lightsim_core;
 pub use lightsim_core::Simulation;
 
 /// Version of lightsim gamma is built with (the pinned git revision).
-pub const LIGHTSIM_REV: &str = "0198ca27b1a55bf2fa874b38a35512135eb71640";
+pub const LIGHTSIM_REV: &str = "b2b4d698f62e3b37d8f2eda3344de4578af32189";
 
 #[cfg(test)]
 mod rev_tests {

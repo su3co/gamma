@@ -66,7 +66,8 @@ capacitances, the pull-in curve, bias sweeps, the response at each probe),
 largest is; `index` picks a mode, `part` one of `magnitude x y z`, `normal`
 and `position` the plane; `values=true` adds the numbers). `build` with
 target `study:<name>` runs the generator. `engines_list` says whether
-atomsim is installed here.
+atomsim is installed here (`pip install atomsim` in the project's Python
+environment installs it).
 
 From a terminal: `gamma study NAME --field modes --cut index=1 --cut part=z`
 prints the same for the latest run.

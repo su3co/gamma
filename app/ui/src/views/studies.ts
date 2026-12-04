@@ -69,7 +69,7 @@ export class StudiesView {
     this.root.replaceChildren(
       el("h1", {}, "Studies"),
       el("p", { class: "lede" }, "What the chip is made of besides light: its structures and MEMS in atomsim, its electronics in electronsim. The results connect: the reduced-order model of a structure is a subcircuit for the circuit simulator, and S-parameters travel as Touchstone files."),
-      el("p", { class: "serif" }, state ? state + "." : "", missing.length ? ` A study of an engine that is not installed (${missing.join(", ")}) can be read but not run: put its program on PATH or next to gamma.` : ""),
+      el("p", { class: "serif" }, state ? state + "." : "", missing.length ? ` A study of an engine that is not installed (${missing.join(", ")}) can be read but not run: install it with pip (pip install ${missing.join(" ")}) in the project's Python environment or on PATH.` : ""),
       ...(items.length ? items : [el("p", { class: "serif muted" }, "This project has no studies. Add one under [[study]] in gamma.toml: engine = \"atomsim\" with a JSON study file, or engine = \"electronsim\" with a SPICE netlist.")]));
   }
 }

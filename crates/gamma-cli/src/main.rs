@@ -790,7 +790,8 @@ fn project_command(cli: &Cli) -> Result<()> {
             println!("wrote {}{}", v["path"].as_str().unwrap_or(""), out.as_ref().map(|o| format!(" and {}", o.display())).unwrap_or_default());
         }
         Cmd::Engines => {
-            let v = c.get("/api/engines")?;
+            // with the project: an engine installed in its Python environment counts
+            let v = c.get(&format!("/api/engines?project={id}"))?;
             print(cli, &v, |v| {
                 v["engines"]
                     .as_array()

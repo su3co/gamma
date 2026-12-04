@@ -4,8 +4,9 @@
 //! the library that began as lightsim-quantum). gamma talks to it through
 //! lightsim's command-line program (`lightsim quantum run <document>
 //! --stream`), so gamma builds and runs without it; circuits can be viewed
-//! always and run when the program is installed (on PATH, next to gamma, or
-//! named by `GAMMA_LIGHTSIM_QUANTUM`). The earlier separate program
+//! always and run when the program is installed (in the project's Python
+//! environment, next to gamma, on PATH, or named by
+//! `GAMMA_LIGHTSIM_QUANTUM`). The earlier separate program
 //! `lightsim-quantum` is still accepted.
 //!
 //! * [`read_circuit`] / [`view`] — what a circuit document contains
@@ -284,18 +285,19 @@ impl ExternalEngine {
     }
 
     /// The program named by `GAMMA_LIGHTSIM_QUANTUM` (lightsim or
-    /// lightsim-quantum); else, next to `beside` (gamma's own folder) and
-    /// then in each folder of PATH: `lightsim` when it has the quantum
+    /// lightsim-quantum); else, in each of `folders` (the project's Python
+    /// environment, where `pip install` puts it, then gamma's own folder)
+    /// and then in each folder of PATH: `lightsim` when it has the quantum
     /// commands, else `lightsim-quantum`.
-    pub fn find(beside: Option<&Path>) -> Option<ExternalEngine> {
+    pub fn find(folders: &[PathBuf]) -> Option<ExternalEngine> {
         if let Ok(p) = std::env::var("GAMMA_LIGHTSIM_QUANTUM") {
             let p = PathBuf::from(p);
             return p.is_file().then(|| ExternalEngine::of(p));
         }
         let path = std::env::var_os("PATH");
-        let dirs = beside
-            .map(|d| d.to_path_buf())
-            .into_iter()
+        let dirs = folders
+            .iter()
+            .cloned()
             .chain(path.iter().flat_map(std::env::split_paths));
         Self::find_in(dirs)
     }

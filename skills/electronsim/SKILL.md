@@ -61,7 +61,8 @@ either way.
 `study_run` (waits; returns the operating point as a table and each sweep as
 a plot: frequency responses in dB against log10 of the frequency, transients
 against time, noise densities), `study_results`. `engines_list` says whether
-electronsim is installed here.
+electronsim is installed here (`pip install electronsim` in the project's
+Python environment installs it).
 
 A run keeps `results.json` (every table: `names`, `sweep`, `data`, `imag`
 for complex signals, `meta`) and `log.txt` under

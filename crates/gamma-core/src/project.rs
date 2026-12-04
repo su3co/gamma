@@ -274,6 +274,25 @@ impl Project {
             PathBuf::from(i)
         }
     }
+
+    /// Where the project's Python environment keeps its programs, which is
+    /// where `pip install` puts `lightsim`, `atomsim` and `electronsim`: the
+    /// folder of the interpreter (a virtual environment's `bin` or
+    /// `Scripts`), then `Scripts` beside it (a Python installed for the whole
+    /// machine on Windows). Empty when the interpreter is a bare name: it
+    /// then comes from PATH, and so do its programs.
+    pub fn python_programs(&self) -> Vec<PathBuf> {
+        let i = &self.manifest.python.interpreter;
+        if !(i.contains('/') || i.contains('\\')) {
+            return Vec::new();
+        }
+        // the path as it is written: a virtual environment's interpreter is a
+        // link to the machine's, and the programs are beside the link
+        match self.python().parent() {
+            Some(d) => vec![d.to_path_buf(), d.join("Scripts")],
+            None => Vec::new(),
+        }
+    }
 }
 
 impl Manifest {
@@ -357,6 +376,36 @@ ssh = "me@host"
         assert_eq!(m.simulations[0].preview.as_ref().unwrap().mesh_scale, 2.0);
         assert_eq!(m.layout.unwrap().stack, "stack.toml");
         assert_eq!(m.python.interpreter, "python3");
+    }
+
+    #[test]
+    fn the_programs_of_the_projects_python() {
+        let project = |interpreter: &str| Project {
+            root: PathBuf::from("/work/ring"),
+            manifest: Manifest {
+                python: PythonCfg {
+                    interpreter: interpreter.into(),
+                },
+                ..Manifest::new("Ring")
+            },
+        };
+        // a virtual environment in the project: its programs are beside its interpreter
+        let p = project(".venv/bin/python");
+        assert_eq!(p.python(), PathBuf::from("/work/ring/.venv/bin/python"));
+        assert_eq!(
+            p.python_programs(),
+            vec![
+                PathBuf::from("/work/ring/.venv/bin"),
+                PathBuf::from("/work/ring/.venv/bin/Scripts")
+            ]
+        );
+        // one elsewhere, by its whole path
+        assert_eq!(
+            project("/opt/envs/photonics/bin/python3").python_programs()[0],
+            PathBuf::from("/opt/envs/photonics/bin")
+        );
+        // a bare name comes from PATH, and so do the programs installed with it
+        assert!(project("python3").python_programs().is_empty());
     }
 
     #[test]

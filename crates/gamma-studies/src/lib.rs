@@ -64,30 +64,34 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// The program named by the engine's environment variable, else the one
-    /// next to `beside` (gamma's own folder), else the one on PATH.
-    pub fn find(kind: Kind, beside: Option<&Path>) -> Option<Engine> {
+    /// The program named by the engine's environment variable; else the one
+    /// in the first of `folders` that has it (the project's Python
+    /// environment, where `pip install` puts it, then gamma's own folder);
+    /// else the one on PATH.
+    pub fn find(kind: Kind, folders: &[PathBuf]) -> Option<Engine> {
         if let Ok(p) = std::env::var(kind.env()) {
             let p = PathBuf::from(p);
             return p.is_file().then_some(Engine { kind, program: p });
         }
+        let path = std::env::var_os("PATH");
+        Self::find_in(
+            kind,
+            folders
+                .iter()
+                .cloned()
+                .chain(path.iter().flat_map(std::env::split_paths)),
+        )
+    }
+
+    fn find_in(kind: Kind, folders: impl Iterator<Item = PathBuf>) -> Option<Engine> {
         let name = if cfg!(windows) {
             format!("{}.exe", kind.name())
         } else {
             kind.name().to_string()
         };
-        if let Some(d) = beside {
-            let p = d.join(&name);
-            if p.is_file() {
-                return Some(Engine { kind, program: p });
-            }
-        }
-        std::env::var_os("PATH")
-            .and_then(|p| {
-                std::env::split_paths(&p)
-                    .map(|d| d.join(&name))
-                    .find(|f| f.is_file())
-            })
+        folders
+            .map(|d| d.join(&name))
+            .find(|f| f.is_file())
             .map(|program| Engine { kind, program })
     }
 
@@ -1391,12 +1395,21 @@ mod tests {
         std::fs::write(&prog, "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'atomsim 9.9.9'; exit 0; fi\nmkdir -p \"$4\" && echo '{\"mass\": 2.5, \"device\": \"'\"$6\"'\"}' > \"$4/meta.json\"\n").unwrap();
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let e = Engine::find(Kind::Atomsim, Some(dir.path())).filter(|e| e.program == prog);
-        // (an installed atomsim or GAMMA_ATOMSIM takes precedence over the folder: then this machine's is used)
-        let e = e.unwrap_or(Engine {
-            kind: Kind::Atomsim,
-            program: prog.clone(),
-        });
+        // the first folder that has the program gives it: an environment without it is passed over
+        let empty = tempfile::tempdir().unwrap();
+        let folders = [empty.path().to_path_buf(), dir.path().to_path_buf()];
+        let e = Engine::find_in(Kind::Atomsim, folders.iter().cloned()).unwrap();
+        assert_eq!(e.program, prog);
+        assert!(Engine::find_in(Kind::Electronsim, folders.iter().cloned()).is_none());
+        let other = tempfile::tempdir().unwrap();
+        std::fs::write(other.path().join("atomsim"), "").unwrap();
+        let first = [other.path().to_path_buf(), dir.path().to_path_buf()];
+        assert_eq!(
+            Engine::find_in(Kind::Atomsim, first.iter().cloned())
+                .unwrap()
+                .program,
+            other.path().join("atomsim")
+        );
         assert_eq!(e.version().as_deref(), Some("9.9.9"));
         let study = dir.path().join("s.json");
         std::fs::write(&study, "{}").unwrap();
