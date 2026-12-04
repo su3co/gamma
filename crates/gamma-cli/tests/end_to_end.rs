@@ -384,7 +384,11 @@ echo "{\"device\": \"$6 (stand-in)\", \"mass\": 4.66e-12, \"frequencies\": [270.
         (&json!(true), &json!("7.7.7")),
         "{mine}"
     );
-    assert_eq!(a["program"], json!(program.to_string_lossy()));
+    // (the hub opens the project by its real path: on macOS a temporary folder is behind a link)
+    assert_eq!(
+        std::fs::canonicalize(a["program"].as_str().unwrap()).unwrap(),
+        std::fs::canonicalize(&program).unwrap()
+    );
     let q = engine(&mine, "quantum");
     assert_eq!(
         (&q["installed"], &q["version"]),
