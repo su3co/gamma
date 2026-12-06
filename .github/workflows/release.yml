@@ -115,9 +115,35 @@ jobs:
             target-linux/release/bundle/rpm/*.rpm
             dist/*
 
+  windows:
+    name: Windows x86_64 (installer not code-signed; its update signature is)
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
+      - name: Build the NSIS installer and its signed update archive
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          UPDATER_PUBLIC_KEY: ${{ secrets.UPDATER_PUBLIC_KEY }}
+          GAMMA_UPDATE_BASE: ${{ vars.GAMMA_UPDATE_BASE }}
+        run: |
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$UPDATER_PUBLIC_KEY" ] || { echo "missing updater keys"; exit 1; }
+          echo "$UPDATER_PUBLIC_KEY" > $RUNNER_TEMP/updater.pub
+          GAMMA_UPDATER_PUBKEY_FILE=$RUNNER_TEMP/updater.pub scripts/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: |
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/nsis/*.exe.sig
+
   release:
     name: Draft release and update feed
-    needs: [macos, linux]
+    needs: [macos, linux, windows]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -135,6 +161,7 @@ jobs:
           f=$(ls artifacts/macos-arm64/macos/*.tar.gz 2>/dev/null | head -1); [ -n "$f" ] && A+=(--artifact "darwin-aarch64=$f")
           f=$(ls artifacts/linux-x86_64/target-linux/release/bundle/appimage/*.AppImage 2>/dev/null | head -1); [ -n "$f" ] && A+=(--artifact "linux-x86_64=$f")
           f=$(ls artifacts/linux-aarch64/target-linux/release/bundle/appimage/*.AppImage 2>/dev/null | head -1); [ -n "$f" ] && A+=(--artifact "linux-aarch64=$f")
+          f=$(ls artifacts/windows-x86_64/target/release/bundle/nsis/*-setup.exe 2>/dev/null | head -1); [ -n "$f" ] && A+=(--artifact "windows-x86_64=$f")
           python3 packaging/make-feed.py --version "$V" --channel "$CHANNEL" --notes CHANGELOG.md --base "$GAMMA_UPDATE_BASE" "${A[@]}" --out feed
           tar czf update-feed-$V.tar.gz -C feed .
       - name: Package repositories (apt and dnf, unsigned metadata until the owner's repository key is set)
@@ -146,5 +173,5 @@ jobs:
           V=${GITHUB_REF_NAME#v}
           awk "/^## \\[?$V\\]?/{f=1;next} /^## /{f=0} f" CHANGELOG.md > notes.md
           gh release create "$GITHUB_REF_NAME" --draft --title "gamma $V" --notes-file notes.md \
-            $(find artifacts -type f \( -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" -o -name "*.rpm" -o -name "gamma-linux-*" -o -name "SHA256SUMS-*" \)) \
+            $(find artifacts -type f \( -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" -o -name "*.rpm" -o -name "*-setup.exe" -o -name "gamma-linux-*" -o -name "SHA256SUMS-*" \)) \
             update-feed-$V.tar.gz linux-repos.tar.gz
