@@ -141,4 +141,6 @@ echo "$out" | grep -qi "signature" || fail "a bad signature was not refused"
 [ "$(v)" = "0.9.0" ] || fail "bad update changed the installation"
 echo "== tampered signature refused, installation unchanged"
 echo "ALL UPDATE CHECKS PASSED ($(uname -s) $(uname -m))"
+# stop the feed server first: Windows does not remove a folder a running program is in
+kill "$SERVER" 2>/dev/null || true; wait "$SERVER" 2>/dev/null || true; SERVER=
 rm -rf "$WORK"
