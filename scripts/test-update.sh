@@ -53,7 +53,9 @@ case "$(uname -s)" in
     build 0.9.0
     T=${CARGO_TARGET_DIR:-target}
     cp "$T"/release/bundle/nsis/gamma_0.9.0_x64-setup.exe "$WORK/"
-    timeout 300 "$WORK"/gamma_0.9.0_x64-setup.exe /S \
+    # (MSYS2_ARG_CONV_EXCL: Git Bash would turn /S into the path S:/, and the installer would
+    # wait for clicks in its wizard)
+    MSYS2_ARG_CONV_EXCL='*' timeout 300 "$WORK"/gamma_0.9.0_x64-setup.exe /S \
       || { echo "FAILED: installing 0.9.0 (exit $?); running now:"; tasklist; exit 1; }
     APP="$(cygpath -u "$LOCALAPPDATA")/gamma/gamma-app.exe"
     [ -x "$APP" ] || { echo "FAILED: the installer did not install $APP"; exit 1; }
@@ -83,8 +85,8 @@ installed() { # version
   [ "$WIN" = 1 ] || return 0
   local i
   for i in $(seq 1 180); do
-    if [ "$(powershell -NoProfile -Command "(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\gamma').DisplayVersion" | tr -d '\r')" = "$1" ] \
-      && ! powershell -NoProfile -Command "if (Get-Process -Name 'gamma-*-installer' -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"; then
+    if [ "$(MSYS2_ARG_CONV_EXCL='*' powershell -NoProfile -Command "(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\gamma').DisplayVersion" | tr -d '\r')" = "$1" ] \
+      && ! MSYS2_ARG_CONV_EXCL='*' powershell -NoProfile -Command "if (Get-Process -Name 'gamma-*-installer' -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"; then
       return 0
     fi
     sleep 1
