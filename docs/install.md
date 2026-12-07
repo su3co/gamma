@@ -87,7 +87,9 @@ see [release.md](release.md)).
    Windows, the name Python's installer puts on PATH; or name the environment's
    interpreter, `.venv/Scripts/python.exe`.
 
-Updates work as on macOS: signed archives, channels and rollback.
+Updates work as on macOS: signed installers, channels and rollback. An update
+runs the new version's installer, which closes gamma first, the hub included
+(a simulation running in it stops), and starts gamma again when it is done.
 
 ### GPUs
 

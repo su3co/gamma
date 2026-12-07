@@ -526,6 +526,9 @@ fn real_main(cli: &Cli) -> Result<()> {
                     if !st.success() {
                         anyhow::bail!("could not stop the hub (pid {})", i.pid);
                     }
+                    // a hub ended by taskkill cannot remove its address file itself
+                    #[cfg(windows)]
+                    gamma_hub::discovery::remove_hub_info(i.pid);
                     println!("stopped the hub (pid {})", i.pid);
                 }
                 _ => println!("no hub is running"),

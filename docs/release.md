@@ -42,10 +42,11 @@ automatically ([install.md](install.md)).
 
 ## Testing the update flow
 
-`scripts/test-update.sh` (macOS) and `packaging/linux/test-update.sh` (Linux,
-in the build container) build two versions with a test key, serve a local
-feed and run update, manual rollback, automatic rollback after failed starts
-and a tampered signature. Records in [test-runs/](test-runs/).
+`scripts/test-update.sh` (macOS and Windows) and `packaging/linux/test-update.sh`
+(Linux, in the build container) build two versions with a test key, serve a
+local feed and run update, manual rollback, automatic rollback after failed
+starts and a tampered signature. CI runs it on Windows with a throwaway key
+on every push (the Windows job). Records in [test-runs/](test-runs/).
 
 ## Self-hosted runners (proposal)
 

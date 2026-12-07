@@ -4,16 +4,25 @@
 #   signature check, install), check probation, roll back to A by hand, update
 #   again, then let two "failed" starts trigger the automatic rollback.
 #
-#   scripts/test-update.sh            # macOS (.app) or Linux (AppImage)
+#   scripts/test-update.sh            # macOS (.app), Linux (AppImage) or Windows (installer, Git Bash)
+#
+# On Windows version A is installed for the current user (%LOCALAPPDATA%\gamma,
+# replacing an installation there), and the installer of an update finishes
+# after `--self-update` has returned: the script waits for it.
 #
 # Needs a test signing key pair (never a production key):
 #   npx tauri signer generate --ci -p "" -w <dir>/test-updater.key
 #   GAMMA_TEST_KEY=<dir>/test-updater.key scripts/test-update.sh
+#
+# GAMMA_TEST_KEEP=<dir>: keep version A's package and the (untampered) feed
+# there, to try the update by hand (serve the feed folder at 127.0.0.1:$PORT).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 KEY=${GAMMA_TEST_KEY:?set GAMMA_TEST_KEY to a test minisign private key (its .pub next to it)}
 WORK=$(cd "$(mktemp -d)" && pwd -P)
+PY=python3
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WIN=1; WORK=$(cygpath -m "$WORK"); PY=python;; *) WIN=0;; esac
 PORT=${GAMMA_TEST_FEED_PORT:-18400}
 export GAMMA_DATA_DIR="$WORK/data"
 SERVER=
@@ -40,24 +49,59 @@ case "$(uname -s)" in
     APP="$WORK/gamma.AppImage"; export APPIMAGE="$WORK/gamma.AppImage" APPIMAGE_EXTRACT_AND_RUN=1
     build 0.9.1
     ART=$(ls "$T"/release/bundle/appimage/*_0.9.1_*.AppImage); PLAT="linux-$(uname -m)" ;;
+  MINGW*|MSYS*|CYGWIN*)
+    build 0.9.0
+    T=${CARGO_TARGET_DIR:-target}
+    cp "$T"/release/bundle/nsis/gamma_0.9.0_x64-setup.exe "$WORK/"
+    "$WORK"/gamma_0.9.0_x64-setup.exe /S
+    APP="$(cygpath -u "$LOCALAPPDATA")/gamma/gamma-app.exe"
+    [ -x "$APP" ] || { echo "FAILED: the installer did not install $APP"; exit 1; }
+    build 0.9.1
+    ART="$T/release/bundle/nsis/gamma_0.9.1_x64-setup.exe"; PLAT=windows-x86_64 ;;
 esac
-python3 packaging/make-feed.py --version 0.9.1 --channel stable --notes CHANGELOG.md --base "http://127.0.0.1:$PORT" --artifact "$PLAT=$ART" --out "$WORK/feed" >/dev/null
-(cd "$WORK/feed" && exec python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) & SERVER=$!
+$PY packaging/make-feed.py --version 0.9.1 --channel stable --notes CHANGELOG.md --base "http://127.0.0.1:$PORT" --artifact "$PLAT=$ART" --out "$WORK/feed" >/dev/null
+(cd "$WORK/feed" && exec $PY -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) & SERVER=$!
 sleep 1
 
+if [ -n "${GAMMA_TEST_KEEP:-}" ]; then
+  mkdir -p "$GAMMA_TEST_KEEP"
+  cp -R "$WORK/feed" "$GAMMA_TEST_KEEP/"
+  case "$(uname -s)" in
+    Darwin) ditto "$WORK/Applications/gamma.app" "$GAMMA_TEST_KEEP/gamma.app" ;;
+    Linux) cp "$WORK/gamma.AppImage" "$GAMMA_TEST_KEEP/" ;;
+    *) cp "$WORK"/gamma_0.9.0_x64-setup.exe "$GAMMA_TEST_KEEP/" ;;
+  esac
+fi
+
 step() { echo "\$ gamma-app $*"; "$APP" "$@"; }
-v() { "$APP" --version-info | python3 -c "import json,sys; print(json.load(sys.stdin)['version'])"; }
+v() { "$APP" --version-info | $PY -c "import json,sys; print(json.load(sys.stdin)['version'])"; }
 fail() { echo "FAILED: $*"; exit 1; }
+# Windows: the installer that `--self-update` started has finished (the version it
+# lists under Settings > Apps is the new one and no installer runs any more)
+installed() { # version
+  [ "$WIN" = 1 ] || return 0
+  local i
+  for i in $(seq 1 180); do
+    if [ "$(powershell -NoProfile -Command "(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\gamma').DisplayVersion" | tr -d '\r')" = "$1" ] \
+      && ! powershell -NoProfile -Command "if (Get-Process -Name 'gamma-*-installer' -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"; then
+      return 0
+    fi
+    sleep 1
+  done
+  fail "the installer of $1 did not finish"
+}
 
 echo "== installed: $(v)"
 step --check-update stable
 step --self-update stable
+installed 0.9.1
 [ "$(v)" = "0.9.1" ] || fail "update did not install"
 echo "== after update: 0.9.1, on probation"
 step --rollback
 [ "$(v)" = "0.9.0" ] || fail "manual rollback"
 echo "== manual rollback: 0.9.0"
 step --self-update stable >/dev/null
+installed 0.9.1
 [ "$(v)" = "0.9.1" ] || fail "second update"
 # two launches that never report a healthy start (--version-info opens no window):
 # the version-info calls above already count; the next start restores the kept version
@@ -65,7 +109,7 @@ for i in 1 2 3; do "$APP" --version-info >/dev/null || true; done
 [ "$(v)" = "0.9.0" ] || fail "automatic rollback after failed starts"
 echo "== automatic rollback after failed starts: 0.9.0"
 # a tampered signature is refused
-python3 - "$WORK/feed/stable/latest.json" <<'PY'
+$PY - "$WORK/feed/stable/latest.json" <<'PY'
 import json, sys, base64
 p = sys.argv[1]; f = json.load(open(p))
 for k, v in f["platforms"].items():

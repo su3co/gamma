@@ -62,7 +62,11 @@ pub fn install_kind() -> InstallKind {
             InstallKind::Dev
         }
     } else if cfg!(windows) {
-        InstallKind::Windows
+        if windows_install_dir().is_some() {
+            InstallKind::Windows
+        } else {
+            InstallKind::Dev
+        }
     } else {
         InstallKind::Dev
     }
@@ -75,11 +79,20 @@ fn bundle_path() -> Option<PathBuf> {
     (app.extension().map(|e| e == "app").unwrap_or(false)).then(|| app.to_path_buf())
 }
 
-/// What is replaced by an update: the `.app` folder or the AppImage file.
+/// The folder the Windows installer put gamma in (`%LOCALAPPDATA%\gamma`): the
+/// folder of this program, when the installer's uninstaller is in it.
+fn windows_install_dir() -> Option<PathBuf> {
+    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    dir.join("uninstall.exe").is_file().then_some(dir)
+}
+
+/// What is replaced by an update: the `.app` folder, the AppImage file, or the
+/// folder of the Windows installation.
 fn installed_path() -> Option<PathBuf> {
     match install_kind() {
         InstallKind::MacApp => bundle_path(),
         InstallKind::AppImage => std::env::var_os("APPIMAGE").map(PathBuf::from),
+        InstallKind::Windows => windows_install_dir(),
         _ => None,
     }
 }
@@ -157,16 +170,40 @@ fn copy_tree(from: &Path, to: &Path) -> Result<()> {
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let st = std::process::Command::new("cp")
-                .arg("-a")
-                .arg(from)
-                .arg(to)
-                .status()?;
-            anyhow::ensure!(st.success(), "cp failed");
+            let mut files = Vec::new();
+            list_files(from, Path::new(""), &mut files)?;
+            for rel in files {
+                let dst = to.join(&rel);
+                if let Some(p) = dst.parent() {
+                    std::fs::create_dir_all(p)?;
+                }
+                std::fs::copy(from.join(&rel), dst)?;
+            }
             return Ok(());
         }
     }
     std::fs::copy(from, to)?;
+    Ok(())
+}
+
+/// The files of a folder (the Windows installation: plain files and folders),
+/// as paths relative to `dir`, without the hub's address file (on Windows the
+/// hub keeps it in gamma's folder, and an old one must not come back with a
+/// restored version) and without files an earlier restore moved aside.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn list_files(dir: &Path, rel: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+    let hub_file = gamma_hub::discovery::hub_file();
+    for e in std::fs::read_dir(dir.join(rel))? {
+        let e = e?;
+        let r = rel.join(e.file_name());
+        if e.file_type()?.is_dir() {
+            list_files(dir, &r, out)?;
+        } else if Some(e.file_name().as_os_str()) != hub_file.file_name()
+            && !e.file_name().to_string_lossy().ends_with(".replaced")
+        {
+            out.push(r);
+        }
+    }
     Ok(())
 }
 
@@ -192,20 +229,27 @@ fn restore() -> Result<String> {
         .filter(|b| b.exists())
         .context("no earlier version is kept")?;
     let target = installed_path().context("this installation does not update itself")?;
-    let aside = target.with_extension("replaced");
-    let _ = std::fs::remove_dir_all(&aside);
-    let _ = std::fs::remove_file(&aside);
-    std::fs::rename(&target, &aside).context("moving the current version aside")?;
-    if let Err(e) = copy_tree(&backup, &target) {
-        let _ = std::fs::rename(&aside, &target);
-        return Err(e).context("restoring the earlier version");
+    #[cfg(windows)]
+    windows::put_back(&backup, &target)?;
+    #[cfg(not(windows))]
+    {
+        let aside = target.with_extension("replaced");
+        let _ = std::fs::remove_dir_all(&aside);
+        let _ = std::fs::remove_file(&aside);
+        std::fs::rename(&target, &aside).context("moving the current version aside")?;
+        if let Err(e) = copy_tree(&backup, &target) {
+            let _ = std::fs::rename(&aside, &target);
+            return Err(e).context("restoring the earlier version");
+        }
+        let _ = if aside.is_dir() {
+            std::fs::remove_dir_all(&aside)
+        } else {
+            std::fs::remove_file(&aside)
+        };
     }
-    let _ = if aside.is_dir() {
-        std::fs::remove_dir_all(&aside)
-    } else {
-        std::fs::remove_file(&aside)
-    };
     let v = s.previous_version.clone().unwrap_or_default();
+    #[cfg(windows)]
+    windows::set_listed_version(&v);
     save_state(&UpdateState {
         probation: false,
         failed_starts: 0,
@@ -220,7 +264,9 @@ fn relaunch() -> ! {
     if let Some(p) = installed_path() {
         #[cfg(target_os = "macos")]
         let _ = std::process::Command::new("open").arg("-n").arg(&p).spawn();
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        let _ = std::process::Command::new(p.join(concat!(env!("CARGO_BIN_NAME"), ".exe"))).spawn();
+        #[cfg(not(any(target_os = "macos", windows)))]
         let _ = std::process::Command::new(&p).spawn();
     }
     std::process::exit(0)
@@ -230,6 +276,8 @@ fn relaunch() -> ! {
 /// triggers the rollback restores the kept version and exits without
 /// relaunching the app.
 pub fn on_start(headless: bool) {
+    #[cfg(windows)]
+    windows::remove_moved_aside();
     let mut s = load_state();
     if !s.probation {
         return;
@@ -284,6 +332,39 @@ pub async fn update_check(app: tauri::AppHandle, channel: String) -> Result<Valu
     }
 }
 
+/// Download an update and check its ed25519 signature, keep the running
+/// version, put the new one on probation, and install it. On Windows the
+/// installer then runs on its own and this process ends inside `install`
+/// (after `before_install`); with `restart` the installer starts the app again.
+async fn install(
+    app: &tauri::AppHandle,
+    u: tauri_plugin_updater::Update,
+    restart: bool,
+    before_install: impl FnOnce(),
+) -> Result<(), String> {
+    let bytes = u
+        .download(|_, _| {}, || {})
+        .await
+        .map_err(|e| format!("update failed, nothing was replaced: {e}"))?;
+    let current = app.package_info().version.to_string();
+    backup_current(&current)
+        .map_err(|e| format!("keeping the current version failed, update not installed: {e:#}"))?;
+    let mut s = load_state();
+    let before = (s.probation, s.failed_starts, s.installed_version.clone());
+    s.probation = true;
+    s.failed_starts = 0;
+    s.installed_version = Some(u.version.clone());
+    save_state(&s).map_err(|e| e.to_string())?;
+    let u = u.restart_after_install(restart);
+    before_install();
+    if let Err(e) = u.install(&bytes) {
+        (s.probation, s.failed_starts, s.installed_version) = before;
+        let _ = save_state(&s);
+        return Err(format!("update failed, nothing was replaced: {e}"));
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn update_install(app: tauri::AppHandle, channel: String) -> Result<(), String> {
     let up = updater(&app, &channel)
@@ -294,18 +375,7 @@ pub async fn update_install(app: tauri::AppHandle, channel: String) -> Result<()
         .await
         .map_err(|e| e.to_string())?
         .ok_or("no update available")?;
-    let current = app.package_info().version.to_string();
-    backup_current(&current)
-        .map_err(|e| format!("keeping the current version failed, update not installed: {e:#}"))?;
-    // download, verify the ed25519 signature, replace the installation
-    u.download_and_install(|_, _| {}, || {})
-        .await
-        .map_err(|e| format!("update failed, nothing was replaced: {e}"))?;
-    let mut s = load_state();
-    s.probation = true;
-    s.failed_starts = 0;
-    s.installed_version = Some(u.version.clone());
-    save_state(&s).map_err(|e| e.to_string())?;
+    install(&app, u, true, || {}).await?;
     app.restart();
 }
 
@@ -360,18 +430,17 @@ pub async fn run_headless(app: tauri::AppHandle, cmd: Headless) -> i32 {
                     return Ok(json!({"updated": false, "reason": "no update available"}));
                 };
                 let current = app.package_info().version.to_string();
-                backup_current(&current).map_err(|e| {
-                    format!("keeping the current version failed, update not installed: {e:#}")
-                })?;
-                u.download_and_install(|_, _| {}, || {})
-                    .await
-                    .map_err(|e| format!("update failed, nothing was replaced: {e}"))?;
-                let mut s = load_state();
-                s.probation = true;
-                s.failed_starts = 0;
-                s.installed_version = Some(u.version.clone());
-                save_state(&s).map_err(|e| e.to_string())?;
-                Ok(json!({"updated": true, "from": current, "to": u.version}))
+                let done = json!({"updated": true, "from": current, "to": u.version});
+                // on Windows the installer finishes after this process has ended, without
+                // starting the app: report before handing over to it
+                let report = done.clone();
+                install(&app, u, false, move || {
+                    if cfg!(windows) {
+                        println!("{report}");
+                    }
+                })
+                .await?;
+                Ok(done)
             }
             .await
         }
@@ -387,6 +456,97 @@ pub async fn run_headless(app: tauri::AppHandle, cmd: Headless) -> i32 {
         Err(e) => {
             println!("{}", json!({"error": e}));
             1
+        }
+    }
+}
+
+/// Windows: a running program's files can be neither replaced nor deleted,
+/// but they can be renamed.
+#[cfg(windows)]
+mod windows {
+    use super::*;
+
+    fn aside(p: &Path) -> PathBuf {
+        let mut n = p.file_name().unwrap_or_default().to_os_string();
+        n.push(".replaced");
+        p.with_file_name(n)
+    }
+
+    /// Put the kept version's files in the installation folder: each file it
+    /// replaces is moved aside (`<name>.replaced`, removed now or at a later
+    /// start when it is no longer running), and if a step fails the files moved
+    /// aside go back.
+    pub fn put_back(backup: &Path, target: &Path) -> Result<()> {
+        let mut files = Vec::new();
+        list_files(backup, Path::new(""), &mut files)?;
+        let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+        let undo = |moved: &[(PathBuf, PathBuf)]| {
+            for (t, a) in moved.iter().rev() {
+                let _ = std::fs::remove_file(t);
+                let _ = std::fs::rename(a, t);
+            }
+        };
+        for rel in &files {
+            let t = target.join(rel);
+            if t.exists() {
+                let a = aside(&t);
+                let _ = std::fs::remove_file(&a);
+                if let Err(e) = std::fs::rename(&t, &a) {
+                    undo(&moved);
+                    return Err(e).with_context(|| format!("moving {} aside", t.display()));
+                }
+                moved.push((t, a));
+            }
+        }
+        for rel in &files {
+            let t = target.join(rel);
+            let copied = t
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|_| std::fs::copy(backup.join(rel), &t));
+            if let Err(e) = copied {
+                undo(&moved);
+                return Err(e).context("restoring the earlier version");
+            }
+        }
+        for (_, a) in moved {
+            let _ = std::fs::remove_file(a);
+        }
+        Ok(())
+    }
+
+    /// Remove the files an earlier restore moved aside (those still running stay).
+    pub fn remove_moved_aside() {
+        fn walk(d: &Path) {
+            let Ok(rd) = std::fs::read_dir(d) else { return };
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p);
+                } else if e.file_name().to_string_lossy().ends_with(".replaced") {
+                    let _ = std::fs::remove_file(&p);
+                }
+            }
+        }
+        if let Some(d) = windows_install_dir() {
+            walk(&d);
+        }
+    }
+
+    /// The version Windows lists under Settings > Apps, which the installer
+    /// wrote, follows a restore.
+    pub fn set_listed_version(v: &str) {
+        const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\gamma";
+        let reg = |args: &[&str]| {
+            gamma_core::process::command("reg")
+                .args(args)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        if !v.is_empty() && reg(&["query", KEY, "/v", "DisplayVersion"]) {
+            reg(&["add", KEY, "/v", "DisplayVersion", "/d", v, "/f"]);
         }
     }
 }

@@ -22,6 +22,15 @@ section is copied into the update feed and the release notes.
     and said it had); it reports a hub it could not stop.
   - Claude Code and Codex are found when installed as `claude.cmd` or
     `codex.exe`.
+  - Updates from Settings (and `gamma-app --self-update`) install on
+    Windows: the app kept no copy of a Windows installation, so it refused
+    every update, and rollback copied files with `cp`. The running version is
+    kept, the signed installer of the new one runs, and rollback puts the kept
+    files back (moving the running ones aside, as Windows allows) and the
+    version listed under Settings → Apps with them.
+  - The installer and the uninstaller stop the gamma programs running from
+    gamma's folder (the hub, agents' MCP servers): Windows does not let a
+    running program be replaced, so installing over a running gamma failed.
 - The app's name in the header, or "Open another project" among the
   commands, leads back to the start page (open a folder, create a project,
   recent projects): the window reopened the last project every time, with no
