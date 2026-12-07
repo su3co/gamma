@@ -2,7 +2,7 @@
 // agent conversation, all as clients of the hub.
 
 import { exportProject, importButton, importedChip, importFile } from "./lib/projectfile";
-import { Hub, findHub, inTauri } from "./lib/api";
+import { Hub, enc, findHub, inTauri } from "./lib/api";
 import { store, type Tab } from "./lib/store";
 import { el, toast } from "./lib/util";
 import { LayoutView } from "./views/layout";
@@ -107,6 +107,32 @@ function startScreen(info: any) {
     try { const pr = await post("/api/init", { path: path.value }); await openProject(pr, info); }
     catch (e: any) { toast(e.message, "err", 8000); }
   };
+  const cards = el("div", { class: "example-cards" });
+  const examples = el("section", { class: "examples", "aria-label": "Examples" },
+    el("h3", {}, "Examples"), cards);
+  type Example = {
+    name: string; title: string; description: string; picture: string;
+    engines: { id: string; engine: string; installed: boolean }[];
+  };
+  store.hub.get<Example[]>("/api/examples").then((items) => {
+    for (const item of items) {
+      const card = el("button", { class: "example-card", type: "button", title: `Open a copy of ${item.title}` },
+        el("img", { src: store.hub.imageUrl(item.picture), alt: "", width: 640, height: 400 }),
+        el("strong", {}, item.title), el("span", {}, item.description));
+      card.addEventListener("click", async () => {
+        cards.inert = true;
+        try {
+          await openProject(await post(`/api/examples/${enc(item.name)}/open`, {}), info);
+          const missing = item.engines.filter((engine) => !engine.installed)
+            .map((engine) => engine.id === "dft" ? "Quantum ESPRESSO and gamma-pic[dft]" : engine.engine);
+          if (missing.length) toast(`Install ${missing.join(" and ")} to run all experiments in this example.`, "warn", 9000);
+        }
+        catch (e: any) { toast(e.message, "err", 8000); }
+        finally { cards.inert = false; }
+      });
+      cards.append(card);
+    }
+  }).catch((e: Error) => cards.replaceChildren(el("p", {}, e.message)));
   const page = el("div", { class: "empty-view start", style: { gridRow: "1 / -1" } });
   page.addEventListener("dragover", (e) => e.preventDefault());
   page.addEventListener("drop", async (e) => {
@@ -116,12 +142,12 @@ function startScreen(info: any) {
     toast(`Importing ${f.name}…`, "ok", 3000);
     try { await openProject(await importFile(f), info); } catch (err: any) { toast(err.message, "err", 9000); }
   });
-  page.append(el("div", { style: { textAlign: "left", maxWidth: "640px" } },
+  page.append(el("div", { class: "start-content" },
     el("h2", { style: { fontSize: "44px" } }, "gamma"),
-    el("p", {}, "Design, simulate and test photonic integrated circuits, with lightsim on this machine's CPU, its GPUs, or GPU servers over SSH, and with the agent of your choice working alongside you."),
     el("div", { class: "project-folder", style: { margin: "22px 0 10px", display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" } }, path,
       el("button", { class: "link accent", onclick: () => open(path.value) }, "Open"), el("button", { class: "link", onclick: create }, "Create project here")),
     el("div", { style: { margin: "4px 0 10px" } }, importButton((pr) => openProject(pr, info))),
+    examples,
     info.recent?.length ? el("div", {}, el("p", { class: "muted small", style: { margin: "18px 0 6px" } }, "Recent"), ...info.recent.map((r: string) => el("div", {}, el("button", { class: "link mono", onclick: () => open(r) }, r)))) : null));
   return page;
 }

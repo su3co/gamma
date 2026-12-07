@@ -142,6 +142,15 @@ canvas.fill { position: absolute; inset: 0; width: 100%; height: 100%; display: 
 .empty-view { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 40px; }
 .empty-view h2 { font: 800 30px var(--sans); letter-spacing: -0.03em; margin: 0 0 10px; }
 .empty-view p { font-family: var(--serif); color: var(--ink-2); max-width: 52ch; margin: 6px auto; }
+.empty-view.start { display: block; overflow: auto; text-align: left; }
+.start-content { width: min(100%, 980px); margin: 0 auto; }
+.examples h3 { margin: 24px 0 10px; font: 700 20px var(--sans); }
+.example-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px; }
+.example-card { display: flex; flex-direction: column; text-align: left; padding: 0 0 12px; color: var(--ink); background: var(--ground-2); border: 1px solid var(--rule); border-radius: var(--radius); overflow: hidden; cursor: pointer; }
+.example-card:hover, .example-card:focus-visible { border-color: var(--ink-2); }
+.example-card img { width: 100%; height: auto; aspect-ratio: 8 / 5; display: block; }
+.example-card strong { margin: 10px 12px 4px; font: 700 15px var(--sans); }
+.example-card span { margin: 0 12px; font: 14px/1.4 var(--serif); color: var(--ink-2); }
 .empty-view.start p { margin: 6px 0; }
 
 table.data { border-collapse: collapse; width: 100%; font-size: 12.5px; }
