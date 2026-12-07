@@ -76,6 +76,19 @@ def test_optics_and_passive_fit(tmp_path, silicon_xml):
         fit(meta, 100, 2000, 1550)
 
 
+def test_metal_retains_every_positive_frequency(tmp_path, silicon_xml):
+    # epsilon.x moves the lower bound to 0.001 eV for smearing.
+    energy = np.array([0.001, 0.01, 0.02])
+    eps = 2.0 - 5.0 / (energy**2 + 0.1j * energy)
+    for key, values in [("epsr", eps.real), ("epsi", eps.imag)]:
+        np.savetxt(tmp_path / f"{key}_gamma.dat", np.column_stack([energy] + [values] * 3))
+    optics = optical_result(tmp_path, silicon_xml)
+    np.testing.assert_allclose(optics["n"], np.sqrt(eps[::-1]).real)
+    np.testing.assert_allclose(optics["k"], np.sqrt(eps[::-1]).imag)
+    assert optics["f_sum_window_ev"] == [0.001, 0.02]
+    assert "eps_inf" not in optics
+
+
 def test_dfpt_scaling_and_kk(tmp_path, silicon_xml):
     from ase.units import Hartree
 

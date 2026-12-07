@@ -54,26 +54,29 @@ def optical_result(folder, xml, eps_inf=None):
     if real.shape != imag.shape or real.shape[1] != 4 or not np.array_equal(real[:, 0], imag[:, 0]):
         raise ValueError("epsilon.x returned inconsistent frequency grids")
     energy, real, imag = real[:, 0], real[:, 1:], imag[:, 1:]
-    if len(energy) < 3 or energy[0] != 0 or not np.all(np.diff(energy) > 0):
-        raise ValueError("optics needs an increasing energy grid starting at zero")
-    if not np.isfinite(real[1:]).all() or not np.isfinite(imag[1:]).all():
+    if len(energy) < 3 or energy[0] < 0 or not np.all(np.diff(energy) > 0):
+        raise ValueError("optics needs an increasing, nonnegative energy grid")
+    positive = energy > 0
+    if not np.isfinite(real[positive]).all() or not np.isfinite(imag[positive]).all():
         raise ValueError("epsilon.x returned nonfinite optical constants at positive energy")
 
     plasma_ev = plasma_energy(xml)
-    moment = energy[1:, None] * imag[1:]
+    moment = energy[positive, None] * imag[positive]
     # E*eps2 vanishes at zero in an insulator. A damped Drude term can
     # be singular there; use the first positive sample for its limiting product.
-    at_zero = np.where(np.isfinite(imag[0]), 0, moment[0])
-    f_sum = (2 / np.pi) * trapezoid(np.vstack([at_zero, moment]), energy, axis=0) / plasma_ev**2
+    if energy[0] == 0:
+        at_zero = np.where(np.isfinite(imag[0]), 0, moment[0])
+        moment = np.vstack([at_zero, moment])
+    f_sum = (2 / np.pi) * trapezoid(moment, energy, axis=0) / plasma_ev**2
     result = dict(
         source="epsilon.x",
         method="Independent-particle",
         plasma_energy_ev=plasma_ev,
         f_sum_ratio=f_sum.mean(),
-        f_sum_window_ev=[0.0, energy[-1]],
+        f_sum_window_ev=[energy[0], energy[-1]],
     )
     if eps_inf is not None:
-        if not np.allclose(imag[0], 0):
+        if energy[0] != 0 or not np.allclose(imag[0], 0):
             raise ValueError("insulating KK transform requires zero absorption at zero energy")
         chi = kk_susceptibility(energy, imag)
         target = np.diag(eps_inf) - 1
@@ -89,10 +92,10 @@ def optical_result(folder, xml, eps_inf=None):
             eps_inf=eps_inf.tolist(),
             eps_inf_mean=float(np.trace(eps_inf) / 3),
         )
-    eps = (real + 1j * imag)[:0:-1]
+    eps = (real[positive] + 1j * imag[positive])[::-1]
     nk = np.sqrt(eps.mean(axis=1))
     result.update(
-        wavelength_nm=(HC_EV_NM / energy[:0:-1]).tolist(),
+        wavelength_nm=(HC_EV_NM / energy[positive][::-1]).tolist(),
         eps_real=eps.real.tolist(),
         eps_imag=eps.imag.tolist(),
         n=nk.real.tolist(),
