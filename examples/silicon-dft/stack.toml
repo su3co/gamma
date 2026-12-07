@@ -2,6 +2,8 @@ wavelength_um = 1.55
 
 [[layer]]
 name = "film"
+gds = [1, 0]
+color = "#88acd7"
 material = "silicon"
 zmin = 0
 thickness = 0.22

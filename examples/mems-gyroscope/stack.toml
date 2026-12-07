@@ -1,0 +1,35 @@
+[[layer]]
+name = "moving silicon"
+gds = [1, 0]
+zmin = 0
+thickness = 25
+material = "silicon"
+color = "#8fb6ba"
+
+[[layer]]
+name = "anchor"
+gds = [2, 0]
+zmin = 0
+thickness = 25
+material = "silicon"
+color = "#858fa6"
+
+[[layer]]
+name = "drive"
+gds = [3, 0]
+zmin = 0
+thickness = 25
+material = "silicon"
+color = "#e5ae68"
+
+[[layer]]
+name = "sense"
+gds = [4, 0]
+zmin = 0
+thickness = 25
+material = "silicon"
+color = "#a291d5"
+
+[[material]]
+name = "silicon"
+index = 3.476

@@ -4,6 +4,12 @@ Two engines in one gamma project: **atomsim** reduces the silicon structure
 of a vibratory rate gyroscope to a circuit model, and **electronsim** puts
 that model on its board.
 
+Start in **Layout** to see the moving silicon, anchors and two electrode
+pairs. In **Studies**, run `structure` first and then `readout`. Both study
+inputs and their notes open without either engine. The Studies view identifies
+the missing engine. The GDS is a plan view of the boxes in the structure
+study and can be regenerated with gdstk.
+
 The structure is a 300 µm proof mass, 25 µm thick, on four L-shaped springs.
 It moves along x (the drive mode) and along y (the sense mode); electrodes
 face its four sides across 2 µm gaps. When the chip turns about z, the

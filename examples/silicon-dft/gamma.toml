@@ -1,5 +1,10 @@
 [project]
 name = "Silicon crystal and film"
+description = "Calculate silicon’s optical constants from its crystal and send a pulse through a film of the fitted material."
+
+[layout]
+gds = "layout/film.gds"
+generator = "layout/film.py"
 
 [[study]]
 name = "silicon"

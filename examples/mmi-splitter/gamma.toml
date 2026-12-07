@@ -1,6 +1,6 @@
 [project]
 name = "MMI splitter"
-description = "A 1x2 multimode-interference splitter on 220 nm SOI (gdsfactory generic PDK) and its 3-D FDTD transmission with lightsim."
+description = "Launch a TE mode into a silicon splitter and compare the power in its two arms with 3-D FDTD."
 
 [python]
 interpreter = "python3"
