@@ -785,8 +785,26 @@ pub struct FilmJobs {
 }
 
 /// Blender's line for a frame it wrote: `Saved: '/…/frames/frame_0012.png'`.
+/// A line of Blender's output without the time and channel that Blender 5
+/// puts in front of it (`00:01.388  render           | Saved: '...'`).
+pub fn blender_message(line: &str) -> &str {
+    let t = line.trim();
+    match t.split_once(" | ") {
+        Some((head, rest))
+            if head.split_whitespace().next().is_some_and(|w| {
+                w.contains(':')
+                    && w.chars()
+                        .all(|c| c.is_ascii_digit() || c == ':' || c == '.')
+            }) =>
+        {
+            rest.trim()
+        }
+        _ => t,
+    }
+}
+
 pub fn saved_frame(line: &str) -> Option<(usize, String)> {
-    let rest = line.trim().strip_prefix("Saved:")?.trim();
+    let rest = blender_message(line).strip_prefix("Saved:")?.trim();
     let path = rest.trim_matches(|c| c == '\'' || c == '"');
     let stem = Path::new(path).file_stem()?.to_str()?;
     let n = stem.rsplit('_').next()?.parse().ok()?;
@@ -1120,7 +1138,8 @@ impl FilmJobs {
         run["status"] = json!(status);
         run["finished"] = json!(now());
         run["seconds"] = json!(t0.elapsed().as_secs_f64());
-        run["rendered"] = json!(j.rendered);
+        // the frames on disk count too, whatever the render printed
+        run["rendered"] = json!(j.rendered.max(frames_in(&dir).len()));
         run["video"] = json!(video.is_file().then(|| format!("{}.mp4", film.name)));
         if let Err(e) = &outcome {
             run["error"] = json!(format!("{e:#}"));
@@ -1179,7 +1198,7 @@ impl FilmJobs {
                 continue;
             }
             // Blender's per-tile chatter is noise; keep the rest
-            if line.starts_with("Fra:") {
+            if blender_message(&line).starts_with("Fra:") {
                 continue;
             }
             tail.push(line.clone());
@@ -1535,6 +1554,20 @@ mod tests {
             None
         );
         assert_eq!(saved_frame("Saved: 'scene.blend'"), None);
+        // Blender 5 puts the time and the channel in front
+        assert_eq!(
+            saved_frame("00:01.388  render           | Saved: '/r/frames/frame_0007.png'")
+                .map(|f| f.0),
+            Some(7)
+        );
+        assert_eq!(
+            blender_message("00:02.5  render | Fra:3 Mem:31.2M | Rendering 1 / 64 samples"),
+            "Fra:3 Mem:31.2M | Rendering 1 / 64 samples"
+        );
+        assert_eq!(
+            blender_message("Fra:3 Mem:31.2M | Rendering 1 / 64 samples"),
+            "Fra:3 Mem:31.2M | Rendering 1 / 64 samples"
+        );
     }
 
     #[test]
