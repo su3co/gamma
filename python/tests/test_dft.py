@@ -106,6 +106,8 @@ def test_dfpt_scaling_and_kk(tmp_path, silicon_xml):
 
     for key, values in [("epsr", np.zeros_like(eps2)), ("epsi", eps2)]:
         np.savetxt(tmp_path / f"{key}_gamma.dat", np.column_stack([energy, values]))
+    # a vertical transition at zero: nothing below it to remove (see the next test)
+    silicon_xml.write_text(silicon_xml.read_text().replace("0 0.2", "0 0"))
     tensor = np.diag([5., 4., 3.])
     optics = optical_result(tmp_path, silicon_xml, tensor)
     np.testing.assert_allclose(np.array(optics["scale_xyz"]) * kk[0] + 1, tensor.diagonal())
@@ -117,6 +119,28 @@ def test_dfpt_scaling_and_kk(tmp_path, silicon_xml):
     assert plasma_energy(silicon_xml)**2 == pytest.approx(wp2)
     moment = trapezoid(energy * eps2.mean(axis=1), energy)
     assert optics["f_sum_ratio"] == pytest.approx(2 * moment / (np.pi * wp2))
+
+
+def test_subgap_broadening_is_removed(tmp_path, silicon_xml):
+    from ase.units import Hartree
+
+    onset = 0.2 * Hartree  # the fixture's one vertical transition
+    energy = np.linspace(0, 12, 1201)
+    oscillator = 7.0**2 / (7.0**2 - energy**2 - 0.5j * energy)
+    eps2 = np.repeat(oscillator.imag[:, None], 3, axis=1)
+    for key, values in [("epsr", np.zeros_like(eps2)), ("epsi", eps2)]:
+        np.savetxt(tmp_path / f"{key}_gamma.dat", np.column_stack([energy, values]))
+    optics = optical_result(tmp_path, silicon_xml, np.diag([10.0] * 3))
+    assert optics["subgap_cut_ev"] == pytest.approx(onset)
+    assert 0 < optics["subgap_removed_fraction"] < 0.5
+    wl, k = np.array(optics["wavelength_nm"]), np.array(optics["k"])
+    assert np.all(k[wl > HC_EV_NM / onset * 1.0001] == 0)
+    assert np.any(k[wl < HC_EV_NM / onset] > 0)
+    # the static limit still matches the DFPT tensor
+    assert optics["eps_real"][-1] == pytest.approx([10.0] * 3, abs=0.01)
+    # with a scissor shift the cut moves with the transitions
+    shifted = optical_result(tmp_path, silicon_xml, np.diag([10.0] * 3), 0.5)
+    assert shifted["subgap_cut_ev"] == pytest.approx(onset + 0.5)
 
 
 def test_dfpt_eligibility_and_mesh_offsets(silicon_xml):

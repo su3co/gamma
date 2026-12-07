@@ -24,18 +24,19 @@ Both bulk runs used QE 7.6, PBE, the FHI norm-conserving Si potential, a 5.43 Å
 |---|---:|---:|
 | Clamped-ion ε∞ (trace / 3) | 13.00524 | 12.94590 |
 | Raw f-sum / valence f-sum, 0–12 eV | 3.30141 | 3.28993 |
-| ε₂ scale factor | 0.238453 | 0.238920 |
-| n at 1550 nm | 3.68544 | 3.67612 |
-| k at 1550 nm | 0.01036 | 0.01021 |
+| ε₂ scale factor | 0.252860 | 0.248080 |
+| n at 1550 nm | 3.68238 | 3.67477 |
+| k at 1550 nm | 0 | 0 |
+| First vertical transition on the optical mesh (eV) | 2.732 | 2.683 |
 | Indirect gap (eV) | 0.58029 | 0.57922 |
 | Lowest direct gap on the path (eV) | 2.57055 | 2.57364 |
 | Γ optical triplet (THz) | 15.39535 | 15.34406 |
 
 Both optical meshes use half-step shifts in all three directions. To reproduce the denser run, set `k_grid = [10, 10, 10]`, `k_shift = [1, 1, 1]`, `ecutwfc_ry = 40` and `nbnd = 24`. The small example keeps its ground-state and force meshes unshifted. The sampled gap in both cases runs from Γ to (0.4231, 0, 0.4231) in the input reciprocal basis. Typical silicon PBE values are 0.5–0.6 eV for the gap and about 15.3 THz for the optical phonon. Room-temperature measurements give about 1.12 eV and 15.5 THz.
 
-The denser calculation gives a static electronic index of √12.94590 = 3.598. Dispersion raises it to 3.676 at 1550 nm, where the measured index is about 3.48. PBE overestimates the silicon dielectric constant by about 10% against the experimental 11.7. The calculated subgap k depends on the numerical broadening. [Silicon dielectric data](https://www.ioffe.ru/SVA/NSM/Semicond/Si/optic.html) · [Absolute refractive index measurements](https://arxiv.org/abs/physics/0606168)
+The denser calculation gives a static electronic index of √12.94590 = 3.598. Dispersion raises it to 3.675 at 1550 nm, where the measured index is about 3.48. PBE overestimates the silicon dielectric constant by about 10% against the experimental 11.7. Below the first vertical transition on the optical mesh the spectrum holds only the tails of the 0.1 eV broadening; the runner sets that absorption to zero (it carried 6 % of the static weight in the example, 4 % on the denser mesh), so k is 0 at 1550 nm. Phonon-assisted absorption across the indirect gap is not part of the independent-particle approximation. [Silicon dielectric data](https://www.ioffe.ru/SVA/NSM/Semicond/Si/optic.html) · [Absolute refractive index measurements](https://arxiv.org/abs/physics/0606168)
 
-For fixed occupations and a gap, `ph.x` supplies the electronic static tensor. Each diagonal ε₂ from `epsilon.x` is rescaled to match its DFPT component in the zero-energy Kramers–Kronig limit. The transformed spectrum supplies n, k and the lightsim material. The f-sum ratio measures oscillator strength in the **raw** energy window against the valence-electron count. With the same small example, QE 6.7 gave a raw ratio of 0.98887, a scale factor of 0.804286 and n = 3.68505, k = 0.01031. A fit over 1200–1700 nm for QE 7.6 reproduces n = 3.68544 with an RMS complex-permittivity error of 0.0000043.
+For fixed occupations and a gap, `ph.x` supplies the electronic static tensor. Each diagonal ε₂ from `epsilon.x` is rescaled to match its DFPT component in the zero-energy Kramers–Kronig limit. The transformed spectrum supplies n, k and the lightsim material. The f-sum ratio measures oscillator strength in the **raw** energy window against the valence-electron count. With the same small example, QE 6.7 gave a raw ratio of 0.98887 (QE 7.6: 3.30141), a scale factor of 0.852139 and n = 3.68203: after the normalisation the two versions agree to 0.0004. A fit over 1200–1700 nm for QE 7.6 reproduces n = 3.68238 with an RMS complex-permittivity error of 0.0000028.
 
 A QE 7.6 comparison with the nonlocal commutator in `simple_ip.x` recovered 0.040 of the valence f-sum through 12 eV with the 16-band basis. A tighter optimal basis and a 100 eV integration window gave 0.295. Its optical interpolation grid is Γ-centered. The runner therefore uses `epsilon.x` on the requested mesh and records that choice in each run. [SIMPLE optical method](https://arxiv.org/abs/1901.03175) · [QE interpolation grid](https://github.com/QEF/q-e/blob/qe-7.6/GWW/simple/khamiltonian.f90)
 

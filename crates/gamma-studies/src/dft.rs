@@ -185,6 +185,11 @@ pub fn summary(r: &Value) -> Summary {
             ("eps_inf_mean", "clamped-ion ε∞ (trace / 3)"),
             ("scale_factor", "scale factor (mean susceptibility)"),
             ("f_sum_ratio", "raw f-sum / valence f-sum"),
+            ("subgap_cut_ev", "no absorption below (eV)"),
+            (
+                "subgap_removed_fraction",
+                "broadening tail removed (static weight)",
+            ),
         ] {
             if let Some(v) = o[key].as_f64() {
                 rows.push(json!([label, num(v)]));

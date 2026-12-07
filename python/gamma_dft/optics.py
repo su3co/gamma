@@ -19,6 +19,29 @@ def plasma_energy(xml):
     return Hartree * np.sqrt(4 * np.pi * nelec / volume)
 
 
+def direct_onset(xml):
+    """The lowest vertical (same-k) transition on the sampled mesh, in eV.
+
+    Independent-particle absorption starts there; below it, epsilon.x's
+    spectrum holds only the tails of its broadening.
+    """
+    bands = ET.parse(xml).getroot().find("output/band_structure")
+    rows = bands.findall("ks_energies")
+    ev = np.array([np.fromstring(row.findtext("eigenvalues"), sep=" ") for row in rows]) * Hartree
+    occ = np.array([np.fromstring(row.findtext("occupations"), sep=" ") for row in rows])
+    spins = 2 if bands.findtext("lsda", "").strip() == "true" else 1
+    ev, filled = ev.reshape(len(ev), spins, -1), occ.reshape(len(occ), spins, -1) > 0.5
+    steps = [
+        ev[k, s][~filled[k, s]].min() - ev[k, s][filled[k, s]].max()
+        for k in range(len(ev))
+        for s in range(spins)
+        if filled[k, s].any() and not filled[k, s].all()
+    ]
+    if not steps:
+        raise ValueError("optics needs occupied and empty bands at every sampled point")
+    return float(min(steps))
+
+
 def kk_susceptibility(energy, imag):
     """Principal-value KK transform, with a matched E^-3 absorption tail."""
     # Beyond the final transition a broadened Lorentz oscillator decays as E^-3.
@@ -48,7 +71,7 @@ def kk_susceptibility(energy, imag):
     return (2 / np.pi) * result
 
 
-def optical_result(folder, xml, eps_inf=None):
+def optical_result(folder, xml, eps_inf=None, scissor_ev=0.0):
     real = np.loadtxt(folder / "epsr_gamma.dat", ndmin=2)
     imag = np.loadtxt(folder / "epsi_gamma.dat", ndmin=2)
     if real.shape != imag.shape or real.shape[1] != 4 or not np.array_equal(real[:, 0], imag[:, 0]):
@@ -78,6 +101,19 @@ def optical_result(folder, xml, eps_inf=None):
     if eps_inf is not None:
         if energy[0] != 0 or not np.allclose(imag[0], 0):
             raise ValueError("insulating KK transform requires zero absorption at zero energy")
+        # Below the first vertical transition the spectrum is only broadening: an
+        # insulator does not absorb there (in this approximation), so remove it
+        # before the transform rather than hand lightsim a lossy material.
+        onset = direct_onset(xml) + scissor_ev
+        below = energy < onset
+        # its share of the static (Kramers-Kronig) weight, for the record
+        weight = np.where((energy > 0)[:, None], imag / np.where(energy > 0, energy, 1)[:, None], 0)
+        removed = float(
+            trapezoid(np.where(below[:, None], weight, 0), energy, axis=0).sum()
+            / max(trapezoid(weight, energy, axis=0).sum(), 1e-300)
+        )
+        imag = np.where(below[:, None], 0.0, imag)
+        result.update(subgap_cut_ev=onset, subgap_removed_fraction=removed)
         chi = kk_susceptibility(energy, imag)
         target = np.diag(eps_inf) - 1
         if np.any(chi[0] <= 0) or np.any(target < 0):

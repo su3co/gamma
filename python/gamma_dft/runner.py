@@ -367,7 +367,13 @@ def run(file, out):
             meta["notes"].append(f"DFPT skipped because {skip}. The independent-particle spectrum is unscaled.")
         else:
             tensor = calc.dielectric_tensor(atoms, mesh, optics_offset)
-        meta["optics"] = optical_result(out, nscf, tensor)
+        meta["optics"] = optical_result(out, nscf, tensor, shift)
+        if tensor is not None:
+            meta["notes"].append(
+                f"Absorption below the first vertical transition ({meta['optics']['subgap_cut_ev']:.2f} eV on the "
+                "optical mesh) is the broadening's tail and is set to zero; phonon-assisted (indirect) absorption "
+                "is not part of this approximation."
+            )
         meta["optics"]["k_shift"] = list(optics_offset)
         wl = meta["optics"]["wavelength_nm"]
         if wl[0] <= 1550 <= wl[-1]:

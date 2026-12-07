@@ -26,7 +26,10 @@ force convergence before interpreting a soft mode.
 For a fixed-occupation insulator, `ph.x` supplies the clamped-ion ε∞ tensor.
 Read the Optical response table for the solver, mean ε∞, scale factors and
 raw finite-window f-sum ratio. The scaled diagonal ε₂ and its Kramers–Kronig
-transform determine n and k. Check convergence as the inverse-cube tail
+transform determine n and k. Absorption below the first vertical transition on
+the optical mesh (`subgap_cut_ev`) is only the broadening's tail and is set to
+zero, so k is 0 there; phonon-assisted absorption across an indirect gap is not
+modelled. Check convergence as the inverse-cube tail
 depends on the last energy sample. Optical and DFPT meshes default to
 half steps in each direction (in-plane for slabs). `k_shift` overrides
 the automatic mesh shifts. Metals and smeared occupations use the raw
