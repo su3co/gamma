@@ -227,7 +227,8 @@ lightsim version, wall time, measured throughput.
 only. Kinds: `file.changed`, `layout.built`, `sim.queued`, `sim.progress`
 (not logged, streamed), `sim.done`, `selection`, `checkpoint`, `comment`,
 `agent.message`, `agent.tool`, `agent.plan`, `agent.permission`,
-`agent.permission_answered`, `agent.result`, `agent.turn_end`, `film.queued`, `film.progress`, `film.done`,
+`agent.permission_answered`, `agent.result`, `agent.turn_end`,
+`project.exported`, `project.imported`, `film.queued`, `film.progress`, `film.done`,
 `film.log` and `film.frame` (streamed), `pdk.used`, `pdk.show`,
 `pdk.installed`, `pdk.built` (streamed), `error`. On start-up a torn last line is
 dropped. Clients subscribe over a WebSocket and receive every event after the
@@ -243,6 +244,27 @@ and when a person asks. Two checkpoints compare as a **layout diff**
 **result diff** (the metrics of the runs attached to each). Comments are
 anchored to a checkpoint and optionally to an object (cell, port, monitor,
 point) and live in `.gamma/comments.jsonl`.
+
+### Project files (.gm)
+
+A project travels as one file, `.gm`: a zip archive with a table of contents
+(`gamma-project.json`: format, format version, the gamma that wrote it, the
+project's name, the options, and every file with its size and SHA-256), the
+project's files under `project/`, and its git history as a bundle
+(`history.bundle`, every checkpoint) when the project is the top of its own
+repository. It holds the files git tracks or would track, gamma's generated
+files under `build/` (so the design shows where its scripts cannot run) and,
+on request, the result files runs keep out of git; never `.gamma/local/` or
+`.git/`. Import checks every name (no absolute path, `..`, drive or link),
+every size and checksum, and the format version before anything lands, then
+restores the history (changes made after the last checkpoint show as
+changes) or makes a first checkpoint. An imported project is marked in
+`.gamma/local/imported.json` and starts with automatic builds off; turning
+them on trusts it. The hub exports to a path or as a download
+(`/api/p/{id}/export.gm`), and imports from a path or an upload
+(`/api/import/upload`), so a browser on another device can do both. The
+desktop app registers `.gm` with the system and imports a file it is asked
+to open.
 
 ### Object references
 
@@ -453,6 +475,11 @@ inspector for the selected object (parameters, editable where the source is
 a text value), and the conversation with the agent. Every action has a keyboard path; the command
 palette (Cmd/Ctrl-K) lists them all.
 
+On compact screens the header has a view picker and a menu. The bottom bar
+switches between Objects, View, Inspector and Chat. The conversation stays
+mounted when switching panes, and the composer follows the visible viewport
+when the keyboard opens. In Layout and 3-D, one finger pans and a pinch zooms.
+
 Rendering: layouts are triangulated in Rust and drawn with WebGL2 (one draw
 call per layer, instanced port glyphs), so layouts with millions of vertices
 pan and zoom at frame rate; field maps are float textures with the colour map
@@ -518,6 +545,15 @@ token. Update checks are the only network traffic gamma starts by itself and
 can be turned off. Agent processes run with the project folder as working
 directory and the person's own agent credentials; gamma does not see or
 store them. SSH uses the person's own SSH configuration and keys.
+
+Serving gamma to other devices goes through a reverse proxy the person runs
+and logs in to. The hub still binds to loopback; `--public-host` adds names
+to the host check that otherwise accepts only loopback names (against DNS
+rebinding), and for those names a request whose `Origin` is not the same
+site is refused, so another site's page cannot drive the hub through a
+logged-in browser. `--token-file` keeps the token stable (the file is
+created with owner-only permissions) for the proxy to send as a bearer
+token; the interface then makes its requests without a token of its own.
 
 ## 10. Left out of the first release
 

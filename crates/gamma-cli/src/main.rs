@@ -47,6 +47,19 @@ enum Cmd {
         /// Print the browser address and keep running even if a hub is already up
         #[arg(long)]
         print_url: bool,
+        /// Also answer to this host name: your own reverse proxy serves gamma there to
+        /// other devices, after its own login, and adds the token to every request
+        /// (repeatable). The hub still listens on 127.0.0.1 only.
+        #[arg(long)]
+        public_host: Vec<String>,
+        /// Read the token from this file (created, readable by you only, if missing),
+        /// so that it stays the same across restarts (for a proxy's configuration)
+        #[arg(long)]
+        token_file: Option<PathBuf>,
+        /// Run as a service: wait for another hub to end instead of exiting, and end when
+        /// gamma is updated and nothing runs, for the service manager to start the new version
+        #[arg(long)]
+        service: bool,
     },
     /// MCP server for agents on standard input/output
     Mcp,
@@ -277,8 +290,47 @@ enum Cmd {
         #[command(subcommand)]
         cmd: AgentCmd,
     },
+    /// A project as one file (.gm): export it, import one, look inside one
+    Project {
+        #[command(subcommand)]
+        cmd: ProjectCmd,
+    },
     /// Stop the hub
     Stop,
+}
+
+#[derive(Subcommand)]
+enum ProjectCmd {
+    /// Write the project into a .gm file (its files, generated GDS and specs, history)
+    Export {
+        /// The file to write (default: <project folder name>.gm in the current folder)
+        file: Option<PathBuf>,
+        /// Include the large result files runs keep out of git (fields, raw outputs)
+        #[arg(long)]
+        results: bool,
+        /// Leave out gamma's generated files under build/
+        #[arg(long)]
+        no_build: bool,
+        /// Leave out the history (checkpoints)
+        #[arg(long)]
+        no_history: bool,
+    },
+    /// Unpack a .gm file into a new project folder (automatic builds stay off until you turn them on)
+    Import {
+        /// The .gm file
+        file: PathBuf,
+        /// The new project folder (default: named after the project, in gamma's projects folder)
+        #[arg(long)]
+        to: Option<PathBuf>,
+        /// Open it in the hub afterwards
+        #[arg(long)]
+        open: bool,
+    },
+    /// Show what a .gm file holds without unpacking it
+    Inspect {
+        /// The .gm file
+        file: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -357,6 +409,121 @@ enum AgentCmd {
         /// The message
         text: String,
     },
+}
+
+fn project_cmd(cli: &Cli, cmd: &ProjectCmd) -> Result<()> {
+    use gamma_hub::archive;
+    let size = |b: u64| {
+        if b >= 1 << 30 {
+            format!("{:.1} GB", b as f64 / 1e9)
+        } else if b >= 1 << 20 {
+            format!("{:.1} MB", b as f64 / 1e6)
+        } else {
+            format!("{:.0} kB", (b as f64 / 1e3).max(1.0))
+        }
+    };
+    match cmd {
+        ProjectCmd::Export {
+            file,
+            results,
+            no_build,
+            no_history,
+        } => {
+            let root = project_dir(cli)?;
+            let out = match file {
+                Some(f) => f.clone(),
+                None => std::env::current_dir()?.join(format!(
+                    "{}.{}",
+                    root.file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "project".into()),
+                    archive::EXT
+                )),
+            };
+            let out = if out.extension().is_none() {
+                out.with_extension(archive::EXT)
+            } else {
+                out
+            };
+            let v = archive::export(
+                &root,
+                &out,
+                archive::Options {
+                    build: !no_build,
+                    results: *results,
+                    history: !no_history,
+                },
+            )?;
+            print(cli, &v, |v| {
+                format!(
+                    "wrote {} ({}, {} files{})",
+                    out.display(),
+                    size(v["bytes"].as_u64().unwrap_or(0)),
+                    v["files"],
+                    if v["history"] == true {
+                        format!(", {} checkpoints", v["checkpoints"])
+                    } else {
+                        String::new()
+                    }
+                )
+            });
+        }
+        ProjectCmd::Import { file, to, open } => {
+            let m = archive::inspect(file)?;
+            let dest = match to {
+                Some(t) => t.clone(),
+                None => archive::free_folder(
+                    &gamma_hub::config::UserConfig::load().projects_dir(),
+                    &m.name,
+                ),
+            };
+            archive::import(file, &dest)?;
+            let dest = dunce::canonicalize(&dest).unwrap_or(dest);
+            if *open {
+                let c = Client::connect("cli")?;
+                c.post("/api/open", json!({"path": dest}))?;
+            }
+            let v = json!({"root": dest, "name": m.name, "files": m.files.len(), "history": m.history, "checkpoints": m.checkpoints, "gamma": m.gamma});
+            print(cli, &v, |_| {
+                format!(
+                    "imported \"{}\" into {}{}; automatic builds are off until you turn them on (its scripts run when you build)",
+                    m.name,
+                    dest.display(),
+                    if m.history {
+                        format!(" with its history ({} checkpoints)", m.checkpoints)
+                    } else {
+                        String::new()
+                    }
+                )
+            });
+        }
+        ProjectCmd::Inspect { file } => {
+            let m = archive::inspect(file)?;
+            let v = json!(m);
+            print(cli, &v, |_| {
+                let total: u64 = m.files.iter().map(|e| e.size).sum();
+                format!(
+                    "\"{}\": {} files ({}), written by gamma {} on {}{}{}",
+                    m.name,
+                    m.files.len(),
+                    size(total),
+                    m.gamma,
+                    m.exported,
+                    if m.history {
+                        format!(", history of {} checkpoints", m.checkpoints)
+                    } else {
+                        ", no history".into()
+                    },
+                    if m.options.results {
+                        ", with full results"
+                    } else {
+                        ""
+                    }
+                )
+            });
+        }
+    }
+    Ok(())
 }
 
 fn project_dir(cli: &Cli) -> Result<PathBuf> {
@@ -457,15 +624,65 @@ fn find_ui_dir(explicit: Option<PathBuf>) -> Option<PathBuf> {
     cands.into_iter().find(|c| c.join("index.html").is_file())
 }
 
-fn run_hub(port: u16, ui: Option<PathBuf>, idle_exit_min: u64, print_url: bool) -> Result<()> {
-    if let Some(i) = gamma_hub::read_hub_info()
-        && gamma_hub::discovery::alive(&i)
-    {
-        println!("a hub is already running at {} (pid {})", i.url(), i.pid);
-        if print_url {
-            println!("{}/?token={}", i.url(), i.token);
+struct HubService {
+    public_hosts: Vec<String>,
+    token_file: Option<PathBuf>,
+    service: bool,
+}
+
+/// The token in `path`, or a new one written there (readable by its owner only).
+fn token_from_file(path: &std::path::Path) -> Result<String> {
+    if let Ok(t) = std::fs::read_to_string(path) {
+        let t = t.trim().to_string();
+        if t.len() >= 16 {
+            return Ok(t);
         }
-        return Ok(());
+    }
+    let t: String = (0..48)
+        .map(|_| format!("{:x}", rand::random::<u8>() & 0xf))
+        .collect();
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    gamma_core::fsutil::atomic_write(path, t.as_bytes())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(t)
+}
+
+/// When the program file changes (an update replaced it): its size and time.
+fn exe_stamp() -> Option<(u64, std::time::SystemTime)> {
+    let m = std::fs::metadata(std::env::current_exe().ok()?).ok()?;
+    Some((m.len(), m.modified().ok()?))
+}
+
+fn run_hub(
+    port: u16,
+    ui: Option<PathBuf>,
+    idle_exit_min: u64,
+    print_url: bool,
+    svc: HubService,
+) -> Result<()> {
+    loop {
+        match gamma_hub::read_hub_info() {
+            Some(i) if gamma_hub::discovery::alive(&i) => {
+                if svc.service {
+                    // a hub the desktop app started: this one starts when it has ended
+                    eprintln!("waiting for the hub at {} (pid {}) to end", i.url(), i.pid);
+                    std::thread::sleep(Duration::from_secs(15));
+                    continue;
+                }
+                println!("a hub is already running at {} (pid {})", i.url(), i.pid);
+                if print_url {
+                    println!("{}/?token={}", i.url(), i.token);
+                }
+                return Ok(());
+            }
+            _ => break,
+        }
     }
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -477,13 +694,17 @@ fn run_hub(port: u16, ui: Option<PathBuf>, idle_exit_min: u64, print_url: bool) 
         .enable_all()
         .build()?;
     rt.block_on(async move {
-        let token: String = (0..32).map(|_| format!("{:x}", rand::random::<u8>() & 0xf)).collect();
+        let token: String = match &svc.token_file {
+            Some(f) => token_from_file(f)?,
+            None => (0..32).map(|_| format!("{:x}", rand::random::<u8>() & 0xf)).collect(),
+        };
         let worker = std::env::current_exe()?;
         let ui_dir = find_ui_dir(ui);
         let hub = gamma_hub::Hub::new(token.clone(), worker, ui_dir.clone());
+        *hub.public_hosts.write().unwrap() = svc.public_hosts.clone();
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.context("binding the hub's port")?;
         let addr = listener.local_addr()?;
-        let info = gamma_hub::HubInfo { port: addr.port(), pid: std::process::id(), token: token.clone(), version: gamma_core::VERSION.into() };
+        let info = gamma_hub::HubInfo { port: addr.port(), pid: std::process::id(), token: token.clone(), version: gamma_core::VERSION.into(), service: svc.service };
         gamma_hub::discovery::write_hub_info(&info)?;
         eprintln!("gamma hub {} on {}{}", gamma_core::VERSION, info.url(), if ui_dir.is_some() { "" } else { " (no interface folder: API only)" });
         if print_url {
@@ -492,7 +713,25 @@ fn run_hub(port: u16, ui: Option<PathBuf>, idle_exit_min: u64, print_url: bool) 
         let app = gamma_hub::api::router(hub.clone());
         let pid = std::process::id();
         let h2 = hub.clone();
+        let h3 = hub.clone();
+        let service = svc.service;
         let shutdown = async move {
+            // a service ends when gamma has been updated and nothing runs; its service
+            // manager starts the new version
+            let updated = async {
+                if !service {
+                    std::future::pending::<()>().await;
+                }
+                let first = exe_stamp();
+                loop {
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    let now = exe_stamp();
+                    if now.is_some() && now != first && h3.jobs.active() == 0 && h3.agents.sessions.lock().unwrap().iter().all(|(_, s)| s.try_lock().map(|g| !g.busy).unwrap_or(false)) {
+                        eprintln!("gamma was updated: ending, for the new version to start");
+                        break;
+                    }
+                }
+            };
             let idle = async {
                 if idle_exit_min == 0 {
                     std::future::pending::<()>().await;
@@ -515,11 +754,11 @@ fn run_hub(port: u16, ui: Option<PathBuf>, idle_exit_min: u64, print_url: bool) 
             {
                 use tokio::signal::unix::{SignalKind, signal};
                 let mut term = signal(SignalKind::terminate()).unwrap();
-                tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = term.recv() => {}, _ = idle => {} }
+                tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = term.recv() => {}, _ = idle => {}, _ = updated => {} }
             }
             #[cfg(not(unix))]
             {
-                tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = idle => {} }
+                tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = idle => {}, _ = updated => {} }
             }
         };
         axum::serve(listener, app).with_graceful_shutdown(shutdown).await?;
@@ -544,7 +783,20 @@ fn real_main(cli: &Cli) -> Result<()> {
             ui,
             idle_exit_min,
             print_url,
-        } => run_hub(*port, ui.clone(), *idle_exit_min, *print_url),
+            public_host,
+            token_file,
+            service,
+        } => run_hub(
+            *port,
+            ui.clone(),
+            *idle_exit_min,
+            *print_url,
+            HubService {
+                public_hosts: public_host.clone(),
+                token_file: token_file.clone(),
+                service: *service,
+            },
+        ),
         Cmd::Mcp => mcp::serve(cli.project.clone()),
         Cmd::Worker { cmd } => match cmd {
             WorkerCmd::Run {
@@ -583,6 +835,7 @@ fn real_main(cli: &Cli) -> Result<()> {
             println!("created a gamma project in {}", d.display());
             Ok(())
         }
+        Cmd::Project { cmd } => project_cmd(cli, cmd),
         Cmd::Stop => {
             match gamma_hub::read_hub_info() {
                 Some(i) if gamma_hub::discovery::alive(&i) => {

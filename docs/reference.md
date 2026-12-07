@@ -25,6 +25,9 @@ gamma hub [OPTIONS]
 | `--ui <UI>` | Folder of the built interface to serve to browsers |
 | `--idle-exit-min <IDLE_EXIT_MIN>` | Exit after this many idle minutes (0: never) (default: `0`) |
 | `--print-url` | Print the browser address and keep running even if a hub is already up |
+| `--public-host <PUBLIC_HOST>` | Also answer to this host name: your own reverse proxy serves gamma there to other devices, after its own login, and adds the token to every request (repeatable). The hub still listens on 127.0.0.1 only |
+| `--token-file <TOKEN_FILE>` | Read the token from this file (created, readable by you only, if missing), so that it stays the same across restarts (for a proxy's configuration) |
+| `--service` | Run as a service: wait for another hub to end instead of exiting, and end when gamma is updated and nothing runs, for the service manager to start the new version |
 
 ### `gamma mcp`
 
@@ -405,6 +408,55 @@ gamma agent send <TEXT>
 |---|---|
 | `<TEXT>` | The message |
 
+### `gamma project`
+
+A project as one file (.gm): export it, import one, look inside one
+
+```text
+gamma project <COMMAND>
+```
+
+#### `gamma project export`
+
+Write the project into a .gm file (its files, generated GDS and specs, history)
+
+```text
+gamma project export [<FILE>] [OPTIONS]
+```
+
+| Argument | Meaning |
+|---|---|
+| `<FILE>` | The file to write (default: <project folder name>.gm in the current folder) |
+| `--results` | Include the large result files runs keep out of git (fields, raw outputs) |
+| `--no-build` | Leave out gamma's generated files under build/ |
+| `--no-history` | Leave out the history (checkpoints) |
+
+#### `gamma project import`
+
+Unpack a .gm file into a new project folder (automatic builds stay off until you turn them on)
+
+```text
+gamma project import <FILE> [OPTIONS]
+```
+
+| Argument | Meaning |
+|---|---|
+| `<FILE>` | The .gm file |
+| `--to <TO>` | The new project folder (default: named after the project, in gamma's projects folder) |
+| `--open` | Open it in the hub afterwards |
+
+#### `gamma project inspect`
+
+Show what a .gm file holds without unpacking it
+
+```text
+gamma project inspect <FILE>
+```
+
+| Argument | Meaning |
+|---|---|
+| `<FILE>` | The .gm file |
+
 ### `gamma stop`
 
 Stop the hub
@@ -415,7 +467,7 @@ gamma stop
 
 ## MCP tools
 
-`gamma mcp` serves 50 tools to an agent over standard input and output (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it makes them. Lengths are in µm unless a description says otherwise.
+`gamma mcp` serves 52 tools to an agent over standard input and output (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it makes them. Lengths are in µm unless a description says otherwise.
 
 ### `project_info`
 
@@ -852,6 +904,26 @@ Install one of the open PDK packages (cspdk, ubcpdk, qpdk, sky130, gf180, ihp-gd
 | Parameter | Type | Meaning |
 |---|---|---|
 | `package` | string, required | package name |
+
+### `project_export`
+
+Write the project into a .gm file (one file that gamma opens anywhere): its files, the GDS and specs gamma generated, and its history; with results=true also the large result files runs keep out of git. Without path it goes to the person's Downloads folder. Returns the path and size.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `build` | boolean | include generated files under build/ (default true) |
+| `history` | boolean | include the checkpoints (default true) |
+| `path` | string | file to write (.gm); default: the Downloads folder |
+| `results` | boolean | include the large result files (default false) |
+
+### `project_import`
+
+Unpack a .gm file into a new project folder (default: gamma's projects folder) and open it in the person's gamma. Its scripts do not run by themselves: automatic builds stay off until the person turns them on. Returns the new project's folder and id.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `file` | string, required | the .gm file |
+| `to` | string | the new project folder (optional) |
 
 ### `circuit_list`
 

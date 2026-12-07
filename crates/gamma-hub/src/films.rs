@@ -1491,14 +1491,22 @@ impl FilmJobs {
     }
 }
 
-/// End a process and the processes it started.
+/// End a process and the processes it started (on Unix: its process group,
+/// which the render was started as the leader of).
 pub fn kill_tree(pid: u32) {
     #[cfg(unix)]
     {
-        let _ = std::process::Command::new("kill")
-            .arg("-TERM")
-            .arg(format!("-{pid}"))
-            .status();
+        // straight to the system call: a `kill` program may read `-<pid>` as an
+        // option, and a wrong group (0 is our own, 1 or below all processes)
+        // would end gamma or more
+        if let Ok(pgid) = libc::pid_t::try_from(pid)
+            && pgid > 1
+            && pgid != std::process::id() as libc::pid_t
+        {
+            unsafe {
+                libc::killpg(pgid, libc::SIGTERM);
+            }
+        }
     }
     #[cfg(windows)]
     {

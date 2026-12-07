@@ -305,8 +305,13 @@ pub fn on_start(headless: bool) {
     let _ = save_state(&s);
 }
 
-pub fn mark_healthy() -> Result<()> {
+/// The running version started properly. A version installed in the
+/// background while an older one runs stays on probation until it runs itself.
+pub fn mark_healthy(running: &str) -> Result<()> {
     let mut s = load_state();
+    if s.installed_version.as_deref().is_some_and(|v| v != running) {
+        return Ok(());
+    }
     if s.probation || s.failed_starts > 0 {
         s.probation = false;
         s.failed_starts = 0;
@@ -385,6 +390,29 @@ pub async fn update_install(app: tauri::AppHandle, channel: String) -> Result<()
     app.restart();
 }
 
+/// An automatic update, for a person who allowed them: on macOS and Linux the
+/// new version is installed in place and starts the next time gamma opens
+/// (`installed`); on Windows the installer has to end gamma, so this only
+/// reports the update (`available`) and the window installs it when it opens.
+#[tauri::command]
+pub async fn update_auto(app: tauri::AppHandle, channel: String) -> Result<Value, String> {
+    if matches!(install_kind(), InstallKind::Package | InstallKind::Dev) {
+        return Ok(json!({"available": false}));
+    }
+    let up = updater(&app, &channel)
+        .await
+        .map_err(|e| format!("{e:#}"))?;
+    let Some(u) = up.check().await.map_err(|e| e.to_string())? else {
+        return Ok(json!({"available": false}));
+    };
+    let version = u.version.clone();
+    if cfg!(windows) {
+        return Ok(json!({"available": true, "version": version}));
+    }
+    install(&app, u, false, || {}).await?;
+    Ok(json!({"available": true, "installed": true, "version": version}))
+}
+
 #[tauri::command]
 pub async fn update_rollback() -> Result<(), String> {
     restore().map_err(|e| format!("{e:#}"))?;
@@ -392,12 +420,16 @@ pub async fn update_rollback() -> Result<(), String> {
 }
 
 /// Commands that run without a window:
-/// `--version-info`, `--check-update [channel]`, `--self-update [channel]`, `--rollback`.
+/// `--version-info`, `--check-update [channel]`, `--self-update [channel]`,
+/// `--auto-update` (only if allowed in the settings), `--rollback`.
 #[derive(Clone, Debug)]
 pub enum Headless {
     Info,
     Check(String),
     Update(String),
+    /// `--auto-update`: update only if the person allowed automatic installs
+    /// (for a timer on a machine where gamma runs as a service).
+    Auto,
     Rollback,
 }
 
@@ -413,6 +445,7 @@ pub fn headless_command(args: &[String]) -> Option<Headless> {
             "--version-info" => return Some(Headless::Info),
             "--check-update" => return Some(Headless::Check(ch(i + 1))),
             "--self-update" => return Some(Headless::Update(ch(i + 1))),
+            "--auto-update" => return Some(Headless::Auto),
             "--rollback" => return Some(Headless::Rollback),
             _ => {}
         }
@@ -429,27 +462,17 @@ pub async fn run_headless(app: tauri::AppHandle, cmd: Headless) -> i32 {
     let r: Result<Value, String> = match cmd {
         Headless::Info => Ok(info_json(&app)),
         Headless::Check(ch) => update_check(app.clone(), ch).await,
-        Headless::Update(ch) => {
-            async {
-                let up = updater(&app, &ch).await.map_err(|e| format!("{e:#}"))?;
-                let Some(u) = up.check().await.map_err(|e| e.to_string())? else {
-                    return Ok(json!({"updated": false, "reason": "no update available"}));
-                };
-                let current = app.package_info().version.to_string();
-                let done = json!({"updated": true, "from": current, "to": u.version});
-                // on Windows the installer finishes after this process has ended, without
-                // starting the app: report before handing over to it
-                let report = done.clone();
-                install(&app, u, false, move || {
-                    if cfg!(windows) {
-                        println!("{report}");
-                    }
-                })
-                .await?;
-                Ok(done)
+        Headless::Auto => {
+            let cfg = gamma_hub::config::UserConfig::load().updates;
+            if !(cfg.check && cfg.install) {
+                Ok(
+                    json!({"updated": false, "reason": "automatic installs are off in gamma's settings"}),
+                )
+            } else {
+                run_headless_update(app.clone(), cfg.channel).await
             }
-            .await
         }
+        Headless::Update(ch) => run_headless_update(app.clone(), ch).await,
         Headless::Rollback => restore()
             .map(|v| json!({"restored": v}))
             .map_err(|e| format!("{e:#}")),
@@ -464,6 +487,25 @@ pub async fn run_headless(app: tauri::AppHandle, cmd: Headless) -> i32 {
             1
         }
     }
+}
+
+async fn run_headless_update(app: tauri::AppHandle, ch: String) -> Result<Value, String> {
+    let up = updater(&app, &ch).await.map_err(|e| format!("{e:#}"))?;
+    let Some(u) = up.check().await.map_err(|e| e.to_string())? else {
+        return Ok(json!({"updated": false, "reason": "no update available"}));
+    };
+    let current = app.package_info().version.to_string();
+    let done = json!({"updated": true, "from": current, "to": u.version});
+    // on Windows the installer finishes after this process has ended, without
+    // starting the app: report before handing over to it
+    let report = done.clone();
+    install(&app, u, false, move || {
+        if cfg!(windows) {
+            println!("{report}");
+        }
+    })
+    .await?;
+    Ok(done)
 }
 
 /// Windows: a running program's files can be neither replaced nor deleted,

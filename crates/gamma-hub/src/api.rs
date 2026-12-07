@@ -84,8 +84,30 @@ async fn auth(State(hub): State<Hub>, req: Request, next: Next) -> Response {
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
     let hostname = host.rsplit_once(':').map(|(h, _)| h).unwrap_or(host);
-    if !matches!(hostname, "127.0.0.1" | "localhost" | "[::1]" | "") {
+    let public = hub
+        .public_hosts
+        .read()
+        .unwrap()
+        .iter()
+        .any(|h| h.eq_ignore_ascii_case(hostname));
+    if !matches!(hostname, "127.0.0.1" | "localhost" | "[::1]" | "") && !public {
         return (StatusCode::FORBIDDEN, "forbidden host").into_response();
+    }
+    // behind a proxy that adds the token, a page of another site must not reach the
+    // hub through the person's browser: requests that name an origin come from this one
+    if public
+        && let Some(origin) = req
+            .headers()
+            .get(header::ORIGIN)
+            .and_then(|o| o.to_str().ok())
+    {
+        let o = origin
+            .strip_prefix("https://")
+            .or_else(|| origin.strip_prefix("http://"))
+            .unwrap_or("");
+        if !o.eq_ignore_ascii_case(host) {
+            return (StatusCode::FORBIDDEN, "forbidden origin").into_response();
+        }
     }
     let path = req.uri().path();
     if !path.starts_with("/api/") {
@@ -116,6 +138,11 @@ pub fn router(hub: Hub) -> Router {
     let api = Router::new()
         .route("/api/hub", get(hub_info))
         .route("/api/open", post(open))
+        .route("/api/import", post(import_file))
+        .route("/api/import/upload", post(import_upload))
+        .route("/api/import/inspect", get(import_inspect))
+        .route("/api/p/{id}/export", get(export_sizes).post(export_file))
+        .route("/api/p/{id}/export.gm", get(export_download))
         .route("/api/init", post(init))
         .route("/api/jobs", get(jobs))
         .route("/api/jobs/{id}", get(job))
@@ -256,6 +283,226 @@ async fn open(State(hub): State<Hub>, Json(r): Json<OpenReq>) -> R<Json<Value>> 
     let ps = hub.open(&ps)?;
     let _ = h;
     Ok(Json(ps.info()))
+}
+
+// --- project files (.gm) -------------------------------------------------------
+
+#[derive(Deserialize)]
+struct ImportReq {
+    /// A .gm file on this machine.
+    path: String,
+    /// The new project folder (default: a free folder named after the project
+    /// in the projects folder, or in `parent`).
+    #[serde(default)]
+    to: Option<String>,
+    #[serde(default)]
+    parent: Option<String>,
+}
+
+/// Import a .gm file into a new folder and open the project.
+fn import_into(
+    hub: &Hub,
+    file: &std::path::Path,
+    to: Option<String>,
+    parent: Option<String>,
+) -> anyhow::Result<std::path::PathBuf> {
+    let m = crate::archive::inspect(file)?;
+    let dest = match to {
+        Some(t) => std::path::PathBuf::from(t),
+        None => {
+            let parent = parent
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| hub.config.lock().unwrap().projects_dir());
+            crate::archive::free_folder(&parent, &m.name)
+        }
+    };
+    crate::archive::import(file, &dest)?;
+    Ok(dest)
+}
+
+async fn import_file(State(hub): State<Hub>, Json(r): Json<ImportReq>) -> R<Json<Value>> {
+    let h = hub.clone();
+    let root =
+        blocking(move || import_into(&h, std::path::Path::new(&r.path), r.to, r.parent)).await?;
+    let ps = hub.open(&root)?;
+    ps.log.push(
+        "person",
+        "project.imported",
+        json!({"root": root, "file": std::path::Path::new(&root).file_name()}),
+    );
+    Ok(Json(ps.info()))
+}
+
+/// Import a .gm file sent in the request body (from a browser on any device).
+async fn import_upload(
+    State(hub): State<Hub>,
+    Query(q): Q,
+    body: axum::body::Body,
+) -> R<Json<Value>> {
+    use futures::StreamExt;
+    use std::io::Write;
+    let name = q
+        .get("name")
+        .map(|n| {
+            std::path::Path::new(n)
+                .file_name()
+                .map(|f| f.to_string_lossy().to_string())
+                .unwrap_or_default()
+        })
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| format!("upload.{}", crate::archive::EXT));
+    let dir = tempfile::tempdir().map_err(|e| bad(e.to_string()))?;
+    let path = dir.path().join(&name);
+    {
+        let mut f = std::fs::File::create(&path).map_err(|e| bad(e.to_string()))?;
+        let mut stream = body.into_data_stream();
+        let mut total = 0u64;
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|e| bad(format!("receiving the file: {e}")))?;
+            total += chunk.len() as u64;
+            if total > 64 << 30 {
+                return Err(bad("the file is larger than 64 GiB"));
+            }
+            f.write_all(&chunk).map_err(|e| bad(e.to_string()))?;
+        }
+    }
+    let h = hub.clone();
+    let p2 = path.clone();
+    let parent = q.get("parent").cloned();
+    let root = blocking(move || import_into(&h, &p2, None, parent)).await?;
+    drop(dir);
+    let ps = hub.open(&root)?;
+    ps.log.push(
+        "person",
+        "project.imported",
+        json!({"root": root, "file": name}),
+    );
+    Ok(Json(ps.info()))
+}
+
+async fn import_inspect(Query(q): Q) -> R<Json<Value>> {
+    let path = q
+        .get("path")
+        .cloned()
+        .ok_or_else(|| bad("path is required"))?;
+    let m = blocking(move || crate::archive::inspect(std::path::Path::new(&path))).await?;
+    Ok(Json(json!(m)))
+}
+
+async fn export_sizes(State(hub): State<Hub>, Path(id): Path<String>) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    let root = ps.root();
+    let mut v = blocking(move || crate::archive::sizes(&root)).await?;
+    v["default_path"] = json!(default_export_path(&ps));
+    Ok(Json(v))
+}
+
+/// Where an export goes when no path is given: the Downloads folder.
+fn default_export_path(ps: &ProjectState) -> std::path::PathBuf {
+    let root = ps.root();
+    let dir = dirs::download_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(std::env::temp_dir);
+    let base = root
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "project".into());
+    let mut p = dir.join(format!("{base}.{}", crate::archive::EXT));
+    let mut i = 2;
+    while p.exists() {
+        p = dir.join(format!("{base}-{i}.{}", crate::archive::EXT));
+        i += 1;
+    }
+    p
+}
+
+#[derive(Deserialize)]
+struct ProjectExportReq {
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(flatten)]
+    options: crate::archive::Options,
+}
+
+async fn export_file(
+    State(hub): State<Hub>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(r): Json<ProjectExportReq>,
+) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    let out = r
+        .path
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| default_export_path(&ps));
+    let root = ps.root();
+    let v = blocking(move || crate::archive::export(&root, &out, r.options)).await?;
+    ps.log.push(&actor(&headers), "project.exported", v.clone());
+    Ok(Json(v))
+}
+
+fn flag(q: &HashMap<String, String>, k: &str, default: bool) -> bool {
+    q.get(k)
+        .map(|v| matches!(v.as_str(), "1" | "true" | "yes"))
+        .unwrap_or(default)
+}
+
+/// The project as a .gm file, downloaded (a browser on another device).
+async fn export_download(
+    State(hub): State<Hub>,
+    Path(id): Path<String>,
+    Query(q): Q,
+) -> R<Response> {
+    let ps = proj(&hub, &id)?;
+    let opts = crate::archive::Options {
+        build: flag(&q, "build", true),
+        results: flag(&q, "results", false),
+        history: flag(&q, "history", true),
+    };
+    let root = ps.root();
+    let name = root
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "project".into());
+    let (dir, path) = blocking(move || {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join(format!("{name}.{}", crate::archive::EXT));
+        crate::archive::export(&root, &path, opts)?;
+        Ok((dir, path))
+    })
+    .await?;
+    let file = tokio::fs::File::open(&path)
+        .await
+        .map_err(|e| bad(e.to_string()))?;
+    let len = file.metadata().await.map_err(|e| bad(e.to_string()))?.len();
+    // the temporary folder goes when the download has been sent
+    let stream = futures::stream::unfold((file, dir), |(mut f, dir)| async move {
+        use tokio::io::AsyncReadExt;
+        let mut buf = vec![0u8; 1 << 16];
+        match f.read(&mut buf).await {
+            Ok(0) => None,
+            Ok(n) => {
+                buf.truncate(n);
+                Some((Ok::<_, std::io::Error>(Bytes::from(buf)), (f, dir)))
+            }
+            Err(e) => Some((Err(e), (f, dir))),
+        }
+    });
+    let fname = path.file_name().unwrap().to_string_lossy().to_string();
+    let mut resp = Response::new(axum::body::Body::from_stream(stream));
+    let h = resp.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        "application/vnd.gamma.project+zip".parse().unwrap(),
+    );
+    h.insert(header::CONTENT_LENGTH, len.into());
+    h.insert(
+        header::CONTENT_DISPOSITION,
+        format!("attachment; filename=\"{}\"", fname.replace('"', ""))
+            .parse()
+            .map_err(|_| bad("file name"))?,
+    );
+    Ok(resp)
 }
 
 #[derive(Deserialize)]
@@ -443,6 +690,10 @@ async fn autobuild(
     Json(b): Json<OnReq>,
 ) -> R<Json<Value>> {
     let ps = proj(&hub, &id)?;
+    if b.on {
+        // turning automatic builds on trusts an imported project's scripts
+        crate::archive::trust(&ps.root())?;
+    }
     ps.autobuild
         .store(b.on, std::sync::atomic::Ordering::Relaxed);
     Ok(Json(json!({"autobuild": b.on})))

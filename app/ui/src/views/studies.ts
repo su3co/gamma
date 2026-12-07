@@ -4,7 +4,7 @@
 
 import { store } from "../lib/store";
 import { enc } from "../lib/api";
-import { debounce, el, fmt, toast } from "../lib/util";
+import { debounce, dataTable, el, fmt, toast } from "../lib/util";
 import { MapView, canvasFromImageData } from "../lib/plot";
 import { paintMap } from "../lib/colormap";
 import { renderSummary } from "./circuit";
@@ -169,11 +169,11 @@ function structure(name: string, v: any): HTMLElement[] {
   for (const b of v.bodies ?? []) count.set(b.material, (count.get(b.material) ?? 0) + 1);
   const settings = Object.entries(v.settings ?? {}).filter(([k]) => k !== "type").map(([k, x]) => `${k.replace(/_/g, " ")} ${typeof x === "number" ? fmt(x as number, 4) : x}`).join(" · ");
   return [
-    el("div", {}, el("table", { class: "data" }, el("tr", {}, el("th", {}, "Study"), el("th", {}, String(v.study ?? ""))),
+    el("div", {}, dataTable(el("tr", {}, el("th", {}, "Study"), el("th", {}, String(v.study ?? ""))),
       settings ? row("settings", settings) : null, size ? row("region", size) : null, cell ? row("largest cell", cell) : null,
       row("constraints and loads", `${v.fixed ?? 0} fixed regions · ${v.loads ?? 0} loads`),
       (v.terminals ?? []).length ? row("terminals", v.terminals.join(", ")) : null)),
-    el("div", {}, el("table", { class: "data" }, el("tr", {}, el("th", {}, "Material"), el("th", {}, "Bodies")),
+    el("div", {}, dataTable(el("tr", {}, el("th", {}, "Material"), el("th", {}, "Bodies")),
       ...[...count.entries()].map(([m, n]) => el("tr", { "data-click": "1", onclick: () => store.select({ reference: `study:${name}/${m}`, description: `material ${m} of study ${name} (${n} bodies)`, data: { material: m, bodies: n } }) }, el("td", { class: "mono" }, String(m)), el("td", { class: "num" }, String(n)))))),
   ];
 }
@@ -182,9 +182,9 @@ function structure(name: string, v: any): HTMLElement[] {
 function netlist(v: any): HTMLElement[] {
   const list = (title: string, xs: string[]) => (xs ?? []).length ? el("p", { class: "small" }, el("span", { class: "muted" }, title + " "), el("span", { class: "mono" }, xs.join("   "))) : null;
   return [
-    el("div", {}, el("p", { class: "small" }, v.title ?? ""), el("table", { class: "data" }, el("tr", {}, el("th", {}, "Elements"), el("th", {}, "Count")),
+    el("div", {}, el("p", { class: "small" }, v.title ?? ""), dataTable(el("tr", {}, el("th", {}, "Elements"), el("th", {}, "Count")),
       ...(v.elements ?? []).map((e: any) => el("tr", {}, el("td", {}, e.kind), el("td", { class: "num" }, String(e.count)))))),
-    el("div", {}, el("table", { class: "data" }, el("tr", {}, el("th", {}, "Analyses")), ...(v.analyses ?? []).map((a: string) => el("tr", {}, el("td", { class: "mono" }, a)))),
+    el("div", {}, dataTable(el("tr", {}, el("th", {}, "Analyses")), ...(v.analyses ?? []).map((a: string) => el("tr", {}, el("td", { class: "mono" }, a)))),
       list("subcircuits", v.subcircuits), list("models", v.models), list("includes", v.includes), list("parameters", v.parameters)),
   ];
 }

@@ -49,7 +49,7 @@ you use, and every view follows its edits as it makes them.
   or several), and GPU servers over SSH — design on a laptop, simulate on an
   RTX PRO 6000 or a GB10, with progress and field slices streamed back.
   Device, memory and time estimates before every run.
-- **Built for agents**: an MCP server with 49 tools (inspect layout and
+- **Built for agents**: an MCP server with 51 tools (inspect layout and
   stack, pick a PDK and its cells and show them to you, place and route
   gdsfactory components, set up and run simulations, circuits and studies,
   read results, design-rule and consistency checks, render any view as an
@@ -57,11 +57,19 @@ you use, and every view follows its edits as it makes them.
   gdsfactory, each engine and pic4D, a design history with a checkpoint at
   the end of every agent turn, and click-to-reference: select a port or
   monitor and ask about it.
+- **A project is one file when it travels**: export it as a `.gm` file (its
+  files, the GDS and specs gamma generated, its history, and on request its
+  full results) and open it on any machine: double-click it, drop it on the
+  start page, or `gamma project import`.
 - **One hub per machine** owns the event log, file watching, git, jobs and
   agent processes; the desktop window, browser tabs, the CLI and the MCP
   server are its clients.
 - **Desktop app for macOS, Linux and Windows** with signed automatic
   updates, stable and beta channels, and rollback.
+
+On a phone or tablet, open the hub in a browser through your authenticating
+reverse proxy. Pick a view in the header, tap a port in Objects to inspect
+it, or open Chat to talk with the agent about the project.
 
 | | |
 |---|---|
@@ -210,6 +218,21 @@ parameters and place it; the Films view shows the frames as Blender writes
 them and plays the film. An agent does the same with the `pdk_*` and
 `film_*` tools.
 
+## Project files (.gm)
+
+```bash
+gamma project export                 # <folder>.gm here: files, generated GDS and specs, history
+gamma project export --results       # also the large result files runs keep out of git
+gamma project import ring.gm         # a new folder in gamma's projects folder (Documents/gamma)
+gamma project inspect ring.gm        # what it holds, without unpacking it
+```
+
+In the app: *Export project (.gm)* among the commands, and *Import a project
+file* on the start page (or open the file with gamma). A project from a file
+keeps automatic builds off until you turn them on, so its scripts run only
+when you build, as you would open someone's code in an editor before running
+it.
+
 ## Agents
 
 ```bash
@@ -233,6 +256,28 @@ gamma run through --host gpu --device cuda:0
 
 A host can name a job-queue command that runs in front of the worker:
 [docs/remote.md](docs/remote.md).
+
+## gamma on your other devices
+
+The hub serves the same interface to a browser, so a phone or another
+computer can look at the designs and talk to the agent of each project. The
+hub listens on 127.0.0.1 only; put your own reverse proxy and login in front
+of it and let the proxy add the hub's token:
+
+```bash
+gamma hub --service --port 7878 --public-host gamma.example.org --token-file ~/.config/gamma/hub-token
+```
+
+`--public-host` lets the hub answer requests for that name, and refuses
+requests that another site's page makes through the browser. `--token-file`
+keeps the token the same across restarts, for the proxy to send as
+`Authorization: Bearer <token>` (the file is created readable by you only).
+`--service` suits a service manager (launchd, systemd): the hub waits for a
+hub the app started to end instead of exiting, and when gamma is updated it
+ends once nothing runs, so that the service manager starts the new version.
+The interface needs no token when the proxy adds it. Anyone who gets past
+the proxy can do everything you can in gamma, including running the agent:
+the proxy's login is the only lock.
 
 ## Documentation
 

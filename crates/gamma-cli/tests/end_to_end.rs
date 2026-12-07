@@ -552,11 +552,13 @@ DOC"#,
         (&json!(true), &json!(0))
     );
     assert_eq!(studies[2]["built"], false);
+    // the two engines this test provides (the others may be missing here)
     assert!(
         list["engines"]
             .as_array()
             .unwrap()
             .iter()
+            .filter(|e| e["engine"] == "atomsim" || e["engine"] == "electronsim")
             .all(|e| e["available"] == true)
     );
 
@@ -1709,4 +1711,167 @@ pseudos = {Si = "Si.pbe-mt_fhi.UPF"}
         .unwrap();
     assert_eq!(medium["poles"], json!(model.poles));
     assert_eq!(medium["eps"], json!(vec![model.eps_inf; 3]));
+}
+
+/// A project as one .gm file: sizes, written to a path, downloaded, uploaded
+/// and imported into the projects folder, imported from a path, with its
+/// checkpoints; an imported project's automatic builds stay off until turned on.
+#[test]
+fn project_files() {
+    let d = tempfile::tempdir().unwrap();
+    let root = make_project(d.path());
+    let hub = start_hub(d.path());
+    let id = hub.post("/api/open", json!({"path": root}))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let pp = |s: &str| format!("/api/p/{id}{s}");
+    hub.post(&pp("/checkpoints"), json!({"message": "First"}));
+    let sizes = hub.get(&pp("/export"));
+    assert_eq!(sizes["history"], true, "{sizes}");
+    assert!(sizes["build"]["files"].as_u64().unwrap() >= 3, "{sizes}");
+    let out = d.path().join("wire.gm");
+    let v = hub.post(&pp("/export"), json!({"path": out}));
+    assert_eq!(v["history"], true, "{v}");
+    assert!(out.is_file());
+
+    // downloaded as a browser would, then uploaded back
+    let bytes = hub.bytes(&pp("/export.gm?results=0"));
+    assert_eq!(&bytes[..2], b"PK");
+    let r = reqwest::blocking::Client::new()
+        .post(format!(
+            "{}/api/import/upload?name=wire.gm&parent={}",
+            hub.url,
+            d.path().join("imports").display()
+        ))
+        .bearer_auth(&hub.token)
+        .body(bytes)
+        .send()
+        .unwrap();
+    assert!(r.status().is_success(), "{}", r.status());
+    let up: Value = r.json().unwrap();
+    assert_eq!(up["name"], "Wire");
+    assert_eq!(up["autobuild"], false, "{up}");
+    assert_eq!(up["imported"]["file"], "wire.gm");
+    let up_root = PathBuf::from(up["root"].as_str().unwrap());
+    // (both canonical: Windows paths may come back in their \\?\ form or not)
+    assert!(
+        up_root
+            .canonicalize()
+            .unwrap()
+            .starts_with(d.path().join("imports").canonicalize().unwrap()),
+        "{}",
+        up_root.display()
+    );
+    assert!(up_root.join("build/wire.gds").is_file());
+    let upid = up["id"].as_str().unwrap();
+    let cps = hub.get(&format!("/api/p/{upid}/checkpoints"));
+    assert_eq!(cps["checkpoints"].as_array().unwrap().len(), 1, "{cps}");
+    // turning automatic builds on trusts it
+    hub.post(&format!("/api/p/{upid}/autobuild"), json!({"on": true}));
+    assert_eq!(hub.get(&format!("/api/p/{upid}"))["imported"], Value::Null);
+
+    // from a path on this machine, into a named folder; a second time there: refused
+    let to = d.path().join("second");
+    let v = hub.post("/api/import", json!({"path": out, "to": to}));
+    assert_eq!(v["name"], "Wire");
+    let r = reqwest::blocking::Client::new()
+        .post(format!("{}/api/import", hub.url))
+        .bearer_auth(&hub.token)
+        .json(&json!({"path": out, "to": to}))
+        .send()
+        .unwrap();
+    assert!(!r.status().is_success());
+    // not a project file
+    std::fs::write(d.path().join("junk.gm"), b"hello").unwrap();
+    let r = reqwest::blocking::Client::new()
+        .post(format!("{}/api/import", hub.url))
+        .bearer_auth(&hub.token)
+        .json(&json!({"path": d.path().join("junk.gm")}))
+        .send()
+        .unwrap();
+    assert!(!r.status().is_success());
+}
+
+/// A hub served to other devices through a reverse proxy: it answers its public
+/// host name besides loopback, keeps the token of its token file across restarts,
+/// and refuses requests that another site's page makes through the browser.
+#[cfg(unix)]
+#[test]
+#[allow(clippy::zombie_processes)] // each hub is killed and waited for below
+fn hub_behind_a_proxy() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let tf = d.path().join("secret/token");
+    let start = || {
+        let mut cmd = Command::new(GAMMA);
+        cmd.args([
+            "hub",
+            "--port",
+            "0",
+            "--public-host",
+            "gamma.example.org",
+            "--token-file",
+        ])
+        .arg(&tf)
+        .env("GAMMA_RUNTIME_DIR", d.path().join("rt"))
+        .env("GAMMA_DATA_DIR", d.path().join("data"))
+        .env("GAMMA_CONFIG_DIR", d.path().join("cfg"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+        let mut child = cmd.spawn().unwrap();
+        let t0 = Instant::now();
+        loop {
+            if let Ok(t) = std::fs::read_to_string(d.path().join("rt/hub.json")) {
+                let v: Value = serde_json::from_str(&t).unwrap();
+                return (child, v);
+            }
+            if t0.elapsed() > Duration::from_secs(10) {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("the hub did not start");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let (mut child, info) = start();
+    let token = std::fs::read_to_string(&tf).unwrap();
+    assert_eq!(info["token"], token.trim());
+    assert_eq!(
+        std::fs::metadata(&tf).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let url = format!("http://127.0.0.1:{}/api/hub", info["port"]);
+    let get = |host: &str, auth: bool, origin: Option<&str>| {
+        let mut r = reqwest::blocking::Client::new()
+            .get(&url)
+            .header("Host", host);
+        if auth {
+            r = r.bearer_auth(token.trim());
+        }
+        if let Some(o) = origin {
+            r = r.header("Origin", o);
+        }
+        r.send().unwrap().status().as_u16()
+    };
+    assert_eq!(get("gamma.example.org", true, None), 200);
+    assert_eq!(
+        get("gamma.example.org", true, Some("https://gamma.example.org")),
+        200
+    );
+    assert_eq!(
+        get("gamma.example.org", true, Some("https://evil.example.com")),
+        403
+    );
+    assert_eq!(get("gamma.example.org", false, None), 401);
+    assert_eq!(get("other.example.org", true, None), 403);
+    assert_eq!(get("127.0.0.1", true, None), 200);
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_file(d.path().join("rt/hub.json"));
+    // the same token after a restart
+    let (mut child, info) = start();
+    assert_eq!(info["token"], token.trim());
+    let _ = child.kill();
+    let _ = child.wait();
 }

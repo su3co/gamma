@@ -58,7 +58,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 }
 `);
 mkdirSync(join(work, "cfg"), { recursive: true });
-writeFileSync(join(work, "cfg", "config.toml"), `[agent]\n\n[[agent.acp]]\nid = "smoke-acp"\nname = "Smoke agent"\ncommand = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(acpAgent)}]\n`);
+writeFileSync(join(work, "cfg", "config.toml"), `projects = ${JSON.stringify(join(work, "projects"))}\n\n[agent]\n\n[[agent.acp]]\nid = "smoke-acp"\nname = "Smoke agent"\ncommand = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(acpAgent)}]\n`);
 const gamma = join(root, "target/release/gamma");
 const tHub = Date.now();
 const hub = spawn(gamma, ["hub", "--port", "0", "--ui", join(root, "app/ui/dist")], { env, stdio: "ignore" });
@@ -116,6 +116,11 @@ for (const theme of ["dark", "light"]) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
   page.on("console", (m) => { if (m.type() === "error") errors.push(`${theme}: ${m.text()}`); });
   page.on("pageerror", (e) => errors.push(`${theme}: ${e.message}`));
+  // requests still open, for the diagnosis of a slow answer (a browser opens 6 connections to one host)
+  const open = new Map();
+  page.on("request", (r) => open.set(r, r.url().replace(/^https?:\/\/[^/]+/, "").replace(/[?&]token=[^&]*/, "")));
+  page.on("requestfinished", (r) => open.delete(r));
+  page.on("requestfailed", (r) => open.delete(r));
   page.on("response", (r) => { if (r.status() >= 400) errors.push(`${theme}: ${r.status()} ${r.url().replace(/token=[0-9a-f]+/, "token=…")}`); });
   await page.addInitScript((t) => { localStorage.setItem("gamma-theme", t); localStorage.setItem("gamma-tab", "layout"); }, theme);
   const tLoad = Date.now();
@@ -173,14 +178,47 @@ for (const theme of ["dark", "light"]) {
       if (!ask) { failed = true; console.log(`FAIL ${theme}: the agent's question is not shown`); }
       else {
         await page.screenshot({ path: join(out, `agent-ask-${theme}.png`) });
+        const t0 = Date.now();
+        const answer = page.waitForResponse((r) => r.url().includes("/agent/permission"), { timeout: 30000 }).then((r) => `${r.status()} after ${Date.now() - t0} ms`).catch(() => "no response");
         await ask.click();
+        const clicked = Date.now() - t0;
+        const inflight = [...open.values()].slice(0, 8);
         const done = await page.waitForFunction(() => /Done: the notes are written\./.test(document.querySelector(".agent .log")?.textContent ?? ""), null, { timeout: 20000 }).catch(() => null);
         const panel = await page.evaluate(() => ({ plan: document.querySelectorAll(".agent .msg.plan > div").length, answer: document.querySelector(".agent .msg.ask")?.textContent ?? "", bold: document.querySelector(".agent .msg.assistant b")?.textContent ?? "" }));
-        if (!done || panel.plan !== 2 || !panel.answer.includes("→ Allow once") || panel.bold !== "port:o1") { failed = true; console.log(`FAIL ${theme}: the agent's turn did not finish as asked (${JSON.stringify(panel)})`); }
+        if (!done || panel.plan !== 2 || !panel.answer.includes("→ Allow once") || panel.bold !== "port:o1") { failed = true; console.log(`FAIL ${theme}: the agent's turn did not finish as asked (${JSON.stringify({ ...panel, clicked, inflight, reply: await answer })})`); }
         await page.screenshot({ path: join(out, `agent-${theme}.png`) });
       }
     }
     await page.click(".agent >> text=Stop").catch(() => {});
+  }
+  // the project as a .gm file: downloaded from the export dialog, imported again from the start page
+  if (theme === "dark") {
+    await page.keyboard.press("Control+k");
+    await page.fill('.palette input', "Export project");
+    await page.keyboard.press("Enter");
+    const dlg = await page.waitForSelector('.modal[aria-label="Export project"]', { timeout: 10000 }).catch(() => null);
+    if (!dlg) { failed = true; console.log(`FAIL ${theme}: no export dialog`); }
+    else {
+      await page.screenshot({ path: join(out, `export-${theme}.png`) });
+      const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }).catch(() => null), page.click('.modal >> text=Download')]);
+      const gm = join(work, "exported.gm");
+      if (!dl) { failed = true; console.log(`FAIL ${theme}: the export did not download`); }
+      else {
+        await dl.saveAs(gm);
+        await page.click("header.top .name .app");
+        await page.waitForSelector(".start input", { timeout: 10000 });
+        await page.setInputFiles('.start input[type="file"]', gm);
+        const chip = await page.waitForSelector("header.top .name .imported", { timeout: 30000 }).catch(() => null);
+        if (!chip) { failed = true; console.log(`FAIL ${theme}: the downloaded .gm did not import`); }
+        else await page.screenshot({ path: join(out, `imported-${theme}.png`) });
+        // back to the fixture project
+        await page.click("header.top .name .app");
+        const st = await page.waitForSelector(".start input", { timeout: 10000 });
+        await st.fill(project);
+        await page.click(".start >> text=Open");
+        await page.waitForSelector("nav.tree .row", { timeout: 15000 });
+      }
+    }
   }
   // select a port from the tree and check the inspector follows
   if ((await page.$("nav.tree >> text=o1")) !== null) {
@@ -213,6 +251,179 @@ for (const theme of ["dark", "light"]) {
     if (!back) { failed = true; console.log(`FAIL ${theme}: the project does not open again from the start page`); }
   }
   await page.close();
+}
+// Each touch viewport opens the project from its start page. Use the on-screen
+// controls for navigation so a hidden or unreachable pane fails the test.
+async function checkPhoneFit(page, label) {
+  const over = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const offenders = [];
+    for (const element of document.querySelectorAll("body *")) {
+      const rect = element.getBoundingClientRect();
+      if (!rect.width || !rect.height) continue;
+      // Wide tables have their own scrollport. Check the wrapper and the page.
+      if (element.parentElement?.closest(".table-scroll")) continue;
+      if (rect.right > width + 1 || rect.left < -1) offenders.push(element.tagName + "." + element.className);
+    }
+    for (const element of document.querySelectorAll("html, body, .page, .setup-view, .agent, .modal > div, .start")) {
+      if (element.clientWidth && element.scrollWidth > element.clientWidth + 1) offenders.push(element.className || element.tagName);
+    }
+    return offenders;
+  });
+  if (over.length) throw new Error(`${label} overflows horizontally: ${over.slice(0, 10).join(", ")}`);
+}
+
+async function checkComposer(page) {
+  const visible = await page.getByRole("textbox", { name: "Message to the agent" }).evaluate((input) => {
+    const box = input.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    return box.height >= 40 && box.top >= viewport.offsetTop && box.bottom <= viewport.offsetTop + viewport.height + 1
+      && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === input;
+  });
+  if (!visible) throw new Error("the message box is outside the visible viewport or covered");
+}
+
+// Chromium's touch input drives real pointer capture and multi-finger transitions.
+async function checkViewerTouch(page, tab) {
+  const canvas = page.locator("section.view canvas.fill").first();
+  const rect = await canvas.boundingBox();
+  const x = Math.round(rect.x + rect.width / 2), y = Math.round(rect.y + rect.height / 2);
+  const session = await page.context().newCDPSession(page);
+  const touch = (type, points) => session.send("Input.dispatchTouchEvent", {
+    type, touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+  });
+  const picks = [];
+  const watch = (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/selection")) picks.push(request.postDataJSON());
+  };
+  page.on("request", watch);
+  try {
+    const before = await canvas.screenshot();
+    await touch("touchStart", [[x, y]]);
+    await touch("touchMove", [[x + 45, y]]);
+    await touch("touchEnd", []);
+    const panned = await canvas.screenshot();
+    if (before.equals(panned)) throw new Error(`${tab}: a one-finger drag did not move the drawing`);
+    await touch("touchStart", [[x - 35, y], [x + 35, y]]);
+    await touch("touchMove", [[x - 65, y], [x + 65, y]]);
+    await touch("touchEnd", []);
+    if (panned.equals(await canvas.screenshot())) throw new Error(`${tab}: a pinch did not zoom the drawing`);
+    if (picks.length) throw new Error(`${tab}: dragging or pinching selected an object`);
+    await page.getByRole("button", { name: tab === "layout" ? "Fit" : "Reset view", exact: true }).tap();
+    const [selection] = await Promise.all([
+      page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/selection")),
+      page.touchscreen.tap(x, y),
+    ]);
+    const ref = selection.postDataJSON()?.reference ?? "";
+    if (!ref.startsWith(tab === "layout" ? "poly:" : "layer:")) throw new Error(`${tab}: tap selected ${ref}`);
+  } finally {
+    page.off("request", watch);
+    await session.detach();
+  }
+}
+
+async function phoneViews(theme, width, height) {
+  const size = `${width}x${height}`;
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const snapshot = async (name) => {
+    await page.screenshot({ path: join(out, `${name}-${theme}-${size}.png`) });
+    await checkPhoneFit(page, name);
+  };
+  const pane = (name) => page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name, exact: true });
+  page.on("pageerror", (e) => errors.push(`${theme} ${size}: ${e.message}`));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(`${theme} ${size}: ${m.text()}`); });
+  try {
+    await page.addInitScript((t) => localStorage.setItem("gamma-theme", t), theme);
+    await page.goto(`${base}/?token=${info.token}`);
+    await page.locator(".start input[type=text]").waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    await snapshot("start");
+    await page.getByRole("button", { name: project, exact: true }).tap();
+    const picker = page.getByRole("combobox", { name: "Project view" });
+    await page.locator("#layout-meta").filter({ hasText: "polygons" }).waitFor();
+    for (const [tab, ready] of [
+      ["layout", "#layout-meta"], ["3d", "canvas[aria-label='3-D view']"], ["setup", sims.length ? ".setup-view .panel h4" : ".setup-view .panel p"],
+      ["run", ".page h1"], ["results", sims.length ? ".figure canvas" : ".page h1"], ["circuit", ".page h1"],
+      ["studies", ".page h1"], ["films", film ? ".page img[alt='Film wave'], .page video" : ".page h1"],
+      ["pdks", ".page h1"], ["history", ".page h1"],
+    ]) {
+      await picker.selectOption(tab);
+      if (await page.locator(`nav.tabs [data-tab="${tab}"]`).getAttribute("aria-selected") !== "true") throw new Error(`${tab} was not selected`);
+      await page.locator(ready).first().waitFor();
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await snapshot(tab);
+      if (theme === "dark" && width === 390 && !process.env.GAMMA_UI_PROJECT && ["layout", "3d"].includes(tab)) {
+        await checkViewerTouch(page, tab);
+        await page.keyboard.press("Escape");
+      }
+    }
+    await page.getByRole("button", { name: "Menu", exact: true }).tap();
+    await snapshot("menu");
+    await page.getByRole("button", { name: "Settings", exact: true }).tap();
+    await page.getByRole("dialog", { name: "Settings" }).waitFor();
+    await snapshot("settings");
+    await page.getByRole("button", { name: "Close", exact: true }).tap();
+
+    await pane("Objects").tap();
+    await snapshot("objects");
+    const port = page.locator('.tree [title="port:o1"]');
+    if (await port.count()) {
+      await port.tap();
+      await page.locator(".inspector .ref").filter({ hasText: "port:o1" }).waitFor();
+      await snapshot("inspector");
+      await page.getByRole("button", { name: "Ask the agent about this" }).tap();
+      await page.getByRole("button", { name: "Remove port:o1" }).waitFor();
+      await page.getByRole("button", { name: "Remove port:o1" }).tap();
+    }
+    await pane("Chat").tap();
+    const input = page.getByRole("textbox", { name: "Message to the agent" });
+    await input.tap();
+    await checkComposer(page);
+    await snapshot("chat");
+    await input.fill("Inspect this design");
+    // Headless Chromium has no software keyboard. Exercise a visual-only resize
+    // while the layout viewport retains its original height.
+    await page.evaluate(() => {
+      Object.defineProperty(window.visualViewport, "height", { configurable: true, value: Math.round(innerHeight * 0.55) });
+      window.visualViewport.dispatchEvent(new Event("resize"));
+    });
+    await checkComposer(page);
+    await page.evaluate(() => {
+      delete window.visualViewport.height;
+      window.visualViewport.dispatchEvent(new Event("resize"));
+    });
+    await pane("View").tap();
+    await pane("Chat").tap();
+    if (await input.inputValue() !== "Inspect this design") throw new Error("changing panes lost the draft");
+
+    if (width === 390 && theme === "dark") {
+      await pane("View").tap();
+      await page.getByRole("button", { name: "Menu", exact: true }).tap();
+      await page.getByRole("button", { name: "Commands", exact: true }).tap();
+      await page.getByRole("textbox", { name: "Command" }).fill("Export project");
+      await page.getByRole("option", { name: "Export project (.gm)" }).tap();
+      await page.getByRole("dialog", { name: "Export project" }).waitFor();
+      await snapshot("export");
+      await page.getByRole("button", { name: "Cancel", exact: true }).tap();
+      await page.locator("header .app").tap();
+      await page.locator(".start input[type=file]").setInputFiles(join(work, "exported.gm"));
+      await page.locator("header .name .imported").waitFor();
+      await checkPhoneFit(page, "imported project");
+      await page.locator("header .app").tap();
+      const folder = page.getByRole("textbox", { name: "Project folder" });
+      await folder.fill(join(work, "new-project"));
+      await page.getByRole("button", { name: "Create project here" }).tap();
+      await page.locator("header .app").waitFor();
+    }
+  } catch (e) {
+    failed = true;
+    console.log(`FAIL ${theme} ${size}: ${e.message}`);
+  } finally {
+    await page.close();
+  }
+}
+for (const theme of ["dark", "light"]) {
+  for (const [width, height] of [[390, 844], [844, 390]]) await phoneViews(theme, width, height);
 }
 await browser.close();
 hub.kill();

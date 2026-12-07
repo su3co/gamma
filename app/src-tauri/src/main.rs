@@ -14,6 +14,29 @@ use std::sync::Mutex;
 
 struct Shell {
     hub: Mutex<Option<gamma_hub::HubInfo>>,
+    /// Project files (.gm) the system asked gamma to open, not yet imported.
+    opened: Mutex<Vec<PathBuf>>,
+}
+
+/// The project files among a launch's arguments (Windows and Linux open a file
+/// by starting the app with its path).
+fn project_files(args: &[String]) -> Vec<PathBuf> {
+    args.iter()
+        .skip(1)
+        .map(PathBuf::from)
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case(gamma_hub::archive::EXT))
+                && p.is_file()
+        })
+        .collect()
+}
+
+/// The project files to import, once: the window asks at start and when told
+/// that more arrived.
+#[tauri::command]
+fn opened_files(state: tauri::State<Shell>) -> Vec<PathBuf> {
+    std::mem::take(&mut *state.opened.lock().unwrap())
 }
 
 /// The `gamma` program bundled next to this executable (Tauri's externalBin),
@@ -46,6 +69,7 @@ fn hub_address(state: tauri::State<Shell>) -> Result<Value, String> {
     if g.is_none()
         && let Some(i) = gamma_hub::read_hub_info()
         && i.version != gamma_core::VERSION
+        && !i.service
         && gamma_hub::discovery::status(&i).is_some_and(|s| {
             s["jobs_active"].as_u64() == Some(0) && s["agent_sessions"].as_u64() == Some(0)
         })
@@ -71,8 +95,8 @@ fn app_info(app: tauri::AppHandle) -> Value {
 }
 
 #[tauri::command]
-fn mark_healthy() -> Result<(), String> {
-    update::mark_healthy().map_err(|e| format!("{e:#}"))
+fn mark_healthy(app: tauri::AppHandle) -> Result<(), String> {
+    update::mark_healthy(&app.package_info().version.to_string()).map_err(|e| format!("{e:#}"))
 }
 
 /// The window opens at its configured size where the screen has room for it,
@@ -114,13 +138,16 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .manage(Shell {
             hub: Mutex::new(None),
+            opened: Mutex::new(project_files(&args)),
         })
         .invoke_handler(tauri::generate_handler![
             hub_address,
             app_info,
             mark_healthy,
+            opened_files,
             update::update_check,
             update::update_install,
+            update::update_auto,
             update::update_rollback
         ])
         .setup(move |app| {
@@ -145,5 +172,23 @@ fn main() {
         let code = tauri::async_runtime::block_on(update::run_headless(app.handle().clone(), cmd));
         std::process::exit(code);
     }
-    app.run(|_, _| {});
+    app.run(|_app, _event| {
+        // macOS hands the files to open to the running app
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = &_event {
+            use tauri::{Emitter, Manager};
+            let files: Vec<PathBuf> = urls
+                .iter()
+                .filter_map(|u| u.to_file_path().ok())
+                .filter(|p| {
+                    p.extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case(gamma_hub::archive::EXT))
+                })
+                .collect();
+            if !files.is_empty() {
+                _app.state::<Shell>().opened.lock().unwrap().extend(files);
+                let _ = _app.emit("gamma-opened", ());
+            }
+        }
+    });
 }

@@ -68,6 +68,7 @@ dirs = "6"
 time = { version = "0.3", features = ["formatting", "macros"] }
 rayon = "1.10"
 tempfile = "3"
+zip = { version = "9", default-features = false, features = ["deflate"] }
 serde_yaml = "0.9"
 
 [profile.release]

@@ -11,6 +11,38 @@ section is copied into the update feed and the release notes.
   optical run to a dispersive material for lightsim. A silicon example
   includes measured comparisons and a CPU FDTD run.
 
+- Phone and tablet browsers show one project pane at a time. The header
+  selects the view, the bottom bar opens the object tree, inspector and
+  chat, and the layout and 3-D viewers support touch pan and pinch zoom.
+- The app asks, the first time it opens, how gamma should update: install
+  updates automatically, tell you when there is one, or not check. With
+  automatic installs a new version installs in the background (on Windows,
+  as gamma opens) and starts the next time gamma opens; gamma checks at
+  start-up and every six hours. Settings has the same choices, and
+  `gamma-app --auto-update` does it from a timer when automatic installs are
+  on. A version installed in the background stays on probation until it has
+  started itself.
+- The hub can serve gamma to your other devices behind your own reverse
+  proxy and login: `gamma hub --public-host NAME` answers that host name
+  (and refuses requests from other sites' pages), `--token-file` keeps the
+  token across restarts for the proxy to add, and `--service` runs it under
+  a service manager (it waits for a hub the app started, and ends after an
+  update once nothing runs, for the new version to start). The interface
+  works without a token when the proxy adds it, and the app uses a service
+  hub instead of replacing it.
+- Projects travel as one file, `.gm`: its files, the GDS and specs gamma
+  generated, its history (every checkpoint) and, on request, the full
+  results of its runs, with a table of contents of sizes and checksums.
+  *Export project (.gm)* among the commands (saved to Downloads in the app,
+  downloaded in a browser), *Import a project file* on the start page or a
+  file dropped on it, double-clicking a `.gm` file (the app registers the
+  type), `gamma project export|import|inspect`, and the tools
+  `project_export` and `project_import`. Imports check every name, size and
+  checksum before anything lands and refuse files from a newer format. A
+  project imported from a file starts with automatic builds off, so its
+  scripts run only when you build, until you turn them on. New and imported
+  projects go into gamma's projects folder (`projects` in gamma's config;
+  default `Documents/gamma`).
 - The conversation panel runs agents that speak the Agent Client Protocol
   (ACP) as well as Claude Code and Codex: omp, OpenCode, Gemini CLI, Goose
   and the ACP adapters of Claude Code and Codex, listed with whether each

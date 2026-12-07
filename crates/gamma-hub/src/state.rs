@@ -28,6 +28,9 @@ pub struct Inner {
     /// Event streams open now (a window or browser tab showing a project):
     /// a hub that exits when idle is not idle while one is.
     pub clients: std::sync::atomic::AtomicUsize,
+    /// Host names besides loopback the hub answers to: a reverse proxy in front
+    /// of it serves it there (and adds the token after its own login).
+    pub public_hosts: std::sync::RwLock<Vec<String>>,
 }
 
 #[derive(Clone)]
@@ -64,6 +67,7 @@ impl Hub {
             devices: gamma_sim::devices::local_devices(),
             throughput: Mutex::new(tp),
             clients: std::sync::atomic::AtomicUsize::new(0),
+            public_hosts: std::sync::RwLock::new(Vec::new()),
         }))
     }
 

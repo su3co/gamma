@@ -343,6 +343,22 @@ fn tools() -> Vec<Tool> {
             schema: obj(json!({"package": s("package name")}), &["package"]),
         },
         Tool {
+            name: "project_export",
+            description: "Write the project into a .gm file (one file that gamma opens anywhere): its files, the GDS and specs gamma generated, and its history; with results=true also the large result files runs keep out of git. Without path it goes to the person's Downloads folder. Returns the path and size.",
+            schema: obj(
+                json!({"path": s("file to write (.gm); default: the Downloads folder"), "results": b("include the large result files (default false)"), "build": b("include generated files under build/ (default true)"), "history": b("include the checkpoints (default true)")}),
+                &[],
+            ),
+        },
+        Tool {
+            name: "project_import",
+            description: "Unpack a .gm file into a new project folder (default: gamma's projects folder) and open it in the person's gamma. Its scripts do not run by themselves: automatic builds stay off until the person turns them on. Returns the new project's folder and id.",
+            schema: obj(
+                json!({"file": s("the .gm file"), "to": s("the new project folder (optional)")}),
+                &["file"],
+            ),
+        },
+        Tool {
             name: "circuit_list",
             description: "Quantum circuits of the project (run by lightsim's quantum engine) and whether the engine is installed.",
             schema: obj(json!({}), &[]),
@@ -695,6 +711,17 @@ impl Server {
             "pdk_show" => jtext(&c.post(&self.p("/pdks/show"), json!({"pdk": args["pdk"], "cell": args["cell"], "settings": args["settings"]}))?),
             "pdk_use" => jtext(&c.post(&self.p("/pdks/use"), json!({"pdk": args["pdk"], "stack": args["stack"].as_bool().unwrap_or(true)}))?),
             "pdk_install" => jtext(&c.post(&self.p("/pdks/install"), json!({"package": args["package"]}))?),
+            "project_export" => {
+                let mut body = json!({"results": args["results"].as_bool().unwrap_or(false), "build": args["build"].as_bool().unwrap_or(true), "history": args["history"].as_bool().unwrap_or(true)});
+                if let Some(p) = args["path"].as_str() {
+                    body["path"] = json!(p);
+                }
+                jtext(&c.post(&self.p("/export"), body)?)
+            }
+            "project_import" => {
+                let v = c.post("/api/import", json!({"path": args["file"].as_str().context("file required")?, "to": args["to"]}))?;
+                jtext(&json!({"root": v["root"], "id": v["id"], "name": v["name"], "imported": v["imported"]}))
+            }
             "circuit_view" => jtext(&c.get(&self.p(&format!("/circuits/{}", enc(args["name"].as_str().context("name required")?))))?),
             "circuit_run" => jtext(&c.post(&self.p(&format!("/circuits/{}/run", enc(args["name"].as_str().context("name required")?))), json!({}))?),
             "circuit_results" => jtext(&c.get(&self.p(&format!("/circuits/{}/results", enc(args["name"].as_str().context("name required")?))))?),
