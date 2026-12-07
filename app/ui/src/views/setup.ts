@@ -6,7 +6,7 @@ import { store, css } from "../lib/store";
 import { b64f32, enc } from "../lib/api";
 import { MapView, canvasFromImageData, type MapOverlay } from "../lib/plot";
 import { paintMap } from "../lib/colormap";
-import { el, fmt, fmtBytes, fmtTime, toast, um } from "../lib/util";
+import { compactWorkspace, el, fmt, fmtBytes, fmtTime, toast, um } from "../lib/util";
 
 export class SetupView {
   root = el("div", { class: "setup-view" });
@@ -22,7 +22,7 @@ export class SetupView {
 
   constructor() {
     this.root.append(this.canvas, this.tools, this.side);
-    this.map.insetRight = () => getComputedStyle(this.side).position === "static" ? 0 : 350;
+    this.map.insetRight = () => compactWorkspace.matches ? 0 : 350;
     this.map.onPick = (x, y, ov) => {
       if (ov?.ref) {
         const o = this.summary.objects.find((q: any) => q.reference === ov.ref);

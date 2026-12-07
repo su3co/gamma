@@ -1,3 +1,5 @@
+export const compactWorkspace = matchMedia("(max-width: 1199px), (pointer: coarse) and (max-width: 1366px)");
+
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, any> = {}, ...children: (Node | string | null | undefined | false)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {

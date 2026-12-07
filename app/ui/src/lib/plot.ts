@@ -2,7 +2,7 @@
 // and a crosshair readout under the pointer.
 
 import { css } from "./store";
-import { fitCanvas, fmt } from "./util";
+import { compactWorkspace, fitCanvas, fmt } from "./util";
 
 export interface Series { name: string; y: ArrayLike<number> }
 export interface PlotSpec { x: ArrayLike<number>; series: Series[]; xlabel: string; ylabel: string; logY?: boolean; title?: string }
@@ -170,7 +170,8 @@ export class MapView {
     if (r.width < 10 || r.height < 10) return;
     const [x0, y0, x1, y1] = this.extent;
     const avail = Math.max(r.width - this.insetRight(), r.width * 0.4);
-    this.view.s = Math.min((avail - 2 * margin) / Math.max(x1 - x0, 1e-12), (r.height - 2 * margin) / Math.max(y1 - y0, 1e-12));
+    const pad = compactWorkspace.matches ? Math.min(margin, r.height * 0.14, avail * 0.14) : margin;
+    this.view.s = Math.min((avail - 2 * pad) / Math.max(x1 - x0, 1e-12), (r.height - 2 * pad) / Math.max(y1 - y0, 1e-12));
     // centre in the uncovered part
     this.view.cx = (x0 + x1) / 2 + (r.width - avail) / 2 / this.view.s; this.view.cy = (y0 + y1) / 2;
     this.draw();
@@ -214,7 +215,9 @@ export class MapView {
       } else g.strokeRect(a, b, Math.max(cc - a, 1), Math.max(d - b, 1));
       g.setLineDash([]);
       g.fillStyle = sel ? css("--select") : o.color;
-      if (o.label) g.fillText(o.label, a + 3, b - 4);
+      // In the compact set-up map the region and its monitors can share a top edge.
+      const labelY = compactWorkspace.matches && o.dashed ? d + 14 : b - 4;
+      if (o.label) g.fillText(o.label, a + 3, labelY);
     }
     // scale bar
     const target = 110 / this.view.s;

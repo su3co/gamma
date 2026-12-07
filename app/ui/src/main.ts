@@ -118,7 +118,7 @@ function startScreen(info: any) {
   page.append(el("div", { style: { textAlign: "left", maxWidth: "640px" } },
     el("h2", { style: { fontSize: "44px" } }, "gamma"),
     el("p", {}, "Design, simulate and test photonic integrated circuits, with lightsim on this machine's CPU, its GPUs, or GPU servers over SSH, and with the agent of your choice working alongside you."),
-    el("div", { style: { margin: "22px 0 10px", display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" } }, path,
+    el("div", { class: "project-folder", style: { margin: "22px 0 10px", display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" } }, path,
       el("button", { class: "link accent", onclick: () => open(path.value) }, "Open"), el("button", { class: "link", onclick: create }, "Create project here")),
     el("div", { style: { margin: "4px 0 10px" } }, importButton((pr) => openProject(pr, info))),
     info.recent?.length ? el("div", {}, el("p", { class: "muted small", style: { margin: "18px 0 6px" } }, "Recent"), ...info.recent.map((r: string) => el("div", {}, el("button", { class: "link mono", onclick: () => open(r) }, r)))) : null));

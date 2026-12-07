@@ -2,7 +2,7 @@
 
 import { store, css, rgb } from "../lib/store";
 import { bindTouch, type Point } from "../lib/touch";
-import { el, fitCanvas } from "../lib/util";
+import { compactWorkspace, el, fitCanvas } from "../lib/util";
 
 const VS = `#version 300 es
 layout(location=0) in vec3 p; layout(location=1) in vec3 n;
@@ -31,7 +31,6 @@ export class View3D {
   prog!: WebGLProgram;
   meshes: { layer: any; vao: WebGLVertexArrayObject; n: number; color: [number, number, number]; bufs: WebGLBuffer[] }[] = [];
   cam = { az: -0.6, el: 0.75, dist: 40, tx: 0, ty: 0, tz: 0 };
-  private compact = matchMedia("(max-width: 1199px), (pointer: coarse) and (max-width: 1366px)");
   zscale = 4;
   version = -1;
   center = [0, 0];
@@ -144,7 +143,7 @@ export class View3D {
 
   private fieldOfView(w: number, h: number) {
     // Frame a portrait canvas by its width. Keep the desktop camera's vertical field of view.
-    return this.compact.matches && w < h ? 2 * Math.atan(Math.tan(0.35) * h / w) : 0.7;
+    return compactWorkspace.matches && w < h ? 2 * Math.atan(Math.tan(0.35) * h / w) : 0.7;
   }
 
   draw(tap?: Point) {

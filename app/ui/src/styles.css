@@ -281,6 +281,7 @@ canvas.fill[aria-label="Layout view"], canvas.fill[aria-label="3-D view"] { touc
   .empty-view { padding: 20px; overflow: auto; }
   .empty-view.start { position: static; display: flex; grid-column: 1; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
   .start > div { width: 100%; margin: auto; }
+  .project-folder input { flex-basis: 100%; }
   .start .mono { text-align: left; overflow-wrap: anywhere; }
   .palette, .modal { top: var(--visible-top, 0px); height: var(--visible-height, 100dvh); bottom: auto; padding: 10px; }
   .modal > div, .palette > div { max-height: 100%; width: min(560px, 100%); }
