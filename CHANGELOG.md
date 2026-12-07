@@ -23,8 +23,10 @@ section is copied into the update feed and the release notes.
   - Claude Code and Codex are found when installed as `claude.cmd` or
     `codex.exe`.
 - The window opens no larger than the screen it opens on: at 1440 x 900 it
-  ran off a 1366 x 768 or 1280 x 800 screen. The folder field of the start
-  page shows a Windows path on Windows.
+  ran off a 1366 x 768 or 1280 x 800 screen. The panels of the window fit at
+  1280 px wide (with Windows' fonts and controls the agent panel ran past
+  the edge). The folder field of the start page shows a Windows path on
+  Windows.
 - Built with lightsim 0.1.3 (67c5507c): bodies that share a face in a cell
   (a ridge on a slab) leave no seam in the permittivity of the FDTD grid,
   which made the mode index of such a rib up to 0.02 low.

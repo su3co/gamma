@@ -103,6 +103,18 @@ for (const theme of ["dark", "light"]) {
     const ref = await page.textContent(".inspector .ref");
     if (ref?.trim() !== "port:o1") { failed = true; console.log(`FAIL ${theme}: inspector shows ${ref}`); }
   }
+  // on a smaller screen (1280 x 800, as a laptop or a virtual machine) every view still fits: no
+  // column of the window runs past its right edge
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const [key, name] of [["1", "layout"], ["5", "results"], ["7", "studies"]]) {
+    await page.keyboard.press(key);
+    await sleep(1200);
+    const over = await page.evaluate(() => {
+      const w = document.documentElement.clientWidth;
+      return [...document.querySelectorAll("main.work > *")].map((e) => Math.round(e.getBoundingClientRect().right - w)).filter((d) => d > 1);
+    });
+    if (over.length) { failed = true; console.log(`FAIL ${theme} ${name} at 1280 px: a column ends ${over.join(", ")} px past the window`); }
+  }
   await page.close();
 }
 await browser.close();
