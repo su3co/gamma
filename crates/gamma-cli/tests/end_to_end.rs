@@ -1330,3 +1330,273 @@ fn gamma_stop_ends_the_hub_and_removes_its_address_file() {
     let said = stop();
     assert!(said.contains("no hub is running"), "{said}");
 }
+
+/// A stand-in for an agent that speaks the Agent Client Protocol: it starts the
+/// MCP server gamma hands it and lists its tools, streams a message, a plan and
+/// tool calls, asks for permission (once for a gamma tool, once for an edit) and
+/// waits for `session/cancel` when told "wait".
+const FAKE_ACP: &str = r#"
+import json, os, subprocess, sys
+log = open(os.environ["FAKE_ACP_LOG"], "a")
+def out(o):
+    sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+def note(*a):
+    log.write(" ".join(str(x) for x in a) + "\n"); log.flush()
+pending = {}
+n = [100]
+def ask(method, params):
+    n[0] += 1
+    out({"jsonrpc": "2.0", "id": n[0], "method": method, "params": params})
+    while True:
+        m = json.loads(sys.stdin.readline())
+        if m.get("id") == n[0] and "method" not in m:
+            return m
+        if m.get("method") == "session/cancel":
+            note("cancel")
+def update(sid, u):
+    out({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": u}})
+def tools(server):
+    p = subprocess.Popen([server["command"]] + server["args"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                         env=dict({"PATH": os.environ.get("PATH", "")}, **{e["name"]: e["value"] for e in server["env"]}))
+    def rpc(i, method, params):
+        p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method, "params": params}) + "\n"); p.stdin.flush()
+        while True:
+            m = json.loads(p.stdout.readline())
+            if m.get("id") == i:
+                return m["result"]
+    rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "fake", "version": "0"}})
+    names = [t["name"] for t in rpc(2, "tools/list", {})["tools"]]
+    p.stdin.close(); p.wait()
+    return names
+prompts = 0
+server = None
+for line in sys.stdin:
+    m = json.loads(line)
+    method, i, p = m.get("method"), m.get("id"), m.get("params", {})
+    if method == "initialize":
+        note("initialize", p["clientInfo"]["name"], p["protocolVersion"])
+        out({"jsonrpc": "2.0", "id": i, "result": {"protocolVersion": 1, "agentCapabilities": {}, "agentInfo": {"name": "fake-acp", "version": "1.2.3"}, "authMethods": []}})
+    elif method == "session/new":
+        note("cwd", p["cwd"])
+        server = p["mcpServers"][0]
+        out({"jsonrpc": "2.0", "id": i, "result": {"sessionId": "s1", "configOptions": [{"id": "model", "category": "model", "currentValue": "m1", "options": [{"value": "m1", "name": "Model One"}]}]}})
+    elif method == "session/prompt":
+        prompts += 1
+        text = p["prompt"][0]["text"]
+        note("prompt", prompts, "primed" if "pdk_list" in text else "plain", text.splitlines()[-1])
+        sid = p["sessionId"]
+        if text.endswith("wait"):
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "waiting"}})
+            while True:
+                c = json.loads(sys.stdin.readline())
+                if c.get("method") == "session/cancel":
+                    note("cancel")
+                    out({"jsonrpc": "2.0", "id": i, "result": {"stopReason": "cancelled"}})
+                    break
+            continue
+        update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "thinking it over"}})
+        update(sid, {"sessionUpdate": "plan", "entries": [{"content": "list the kits", "priority": "high", "status": "in_progress"}, {"content": "edit the layout", "priority": "medium", "status": "pending"}]})
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Hello "}})
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "there."}})
+        call = {"toolCallId": "t1", "title": "mcp__gamma__pdk_list", "kind": "other", "status": "pending", "rawInput": {}}
+        update(sid, dict(call, sessionUpdate="tool_call"))
+        r = ask("session/request_permission", {"sessionId": sid, "toolCall": call, "options": [{"optionId": "yes", "name": "Allow", "kind": "allow_once"}, {"optionId": "no", "name": "Reject", "kind": "reject_once"}]})
+        note("gamma tool", r["result"]["outcome"]["outcome"], r["result"]["outcome"].get("optionId"))
+        names = tools(server)
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "rawInput": {"kits": True}})
+        call = {"toolCallId": "t2", "title": "Edit notes.md", "kind": "edit", "status": "pending", "rawInput": {"path": "notes.md"}}
+        update(sid, dict(call, sessionUpdate="tool_call"))
+        r = ask("session/request_permission", {"sessionId": sid, "toolCall": call, "options": [{"optionId": "once", "name": "Allow once", "kind": "allow_once"}, {"optionId": "never", "name": "Reject", "kind": "reject_once"}]})
+        outcome = r["result"]["outcome"]
+        note("edit", outcome["outcome"], outcome.get("optionId"))
+        if outcome.get("optionId") == "once":
+            open("notes.md", "w").write("written by the agent\n")
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "t2", "status": "completed"})
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"gamma has {len(names)} tools; pdk_list is {'there' if 'pdk_list' in names else 'missing'}."}})
+        out({"jsonrpc": "2.0", "id": i, "result": {"stopReason": "end_turn"}})
+    elif method == "session/cancel":
+        note("cancel")
+    elif i is not None:
+        out({"jsonrpc": "2.0", "id": i, "error": {"code": -32601, "message": "no " + str(method)}})
+"#;
+
+/// An ACP agent in the conversation panel: started from `[[agent.acp]]` in
+/// gamma's config, with gamma's MCP server, gamma's instructions on the first
+/// prompt only, its stream as events, gamma's own tools allowed and other
+/// calls asked of the person, a checkpoint at the end of the turn, and Stop
+/// sending `session/cancel`.
+#[cfg(unix)]
+#[test]
+fn acp_agent_in_the_conversation() {
+    let Some(py) = ["python3", "python"].into_iter().find(|p| {
+        Command::new(p)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    }) else {
+        eprintln!("no Python: skipped");
+        return;
+    };
+    let d = tempfile::tempdir().unwrap();
+    let root = make_project(d.path());
+    let bin = d.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(d.path().join("fake_acp.py"), FAKE_ACP).unwrap();
+    let log = d.path().join("acp.log");
+    let agent = script(
+        &bin,
+        "fake-acp",
+        &format!(
+            "exec {py} {} \"$@\"",
+            d.path().join("fake_acp.py").display()
+        ),
+    );
+    std::fs::create_dir_all(d.path().join("cfg")).unwrap();
+    std::fs::write(
+        d.path().join("cfg/config.toml"),
+        format!(
+            "[agent]\n\n[[agent.acp]]\nname = \"Fake ACP\"\ncommand = \"{}\"\n",
+            agent.display()
+        ),
+    )
+    .unwrap();
+    let hub = start_hub_with(d.path(), &[("FAKE_ACP_LOG", log.clone())]);
+    let id = hub.post("/api/open", json!({"path": root}))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let pp = |s: &str| format!("/api/p/{id}{s}");
+    let providers = hub.get("/api/agents/providers");
+    let fake = providers
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "fake-acp")
+        .unwrap_or_else(|| panic!("{providers}"));
+    assert_eq!(fake["protocol"], "acp");
+    assert_eq!(fake["installed"], true);
+    assert!(
+        providers
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["id"] == "omp")
+    );
+
+    let started = hub.post(&pp("/agent/start"), json!({"provider": "fake-acp"}));
+    assert_eq!(started["protocol"], "acp", "{started}");
+    assert_eq!(started["agent"]["name"], "fake-acp");
+    assert_eq!(started["model"], "Model One");
+    let events = |kind: &str| -> Vec<Value> {
+        hub.get(&pp(&format!("/events?kinds={kind}&limit=500")))
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let until = |what: &str, f: &dyn Fn() -> bool| {
+        let t0 = Instant::now();
+        while !f() {
+            assert!(t0.elapsed() < Duration::from_secs(60), "waited for {what}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+
+    hub.post(&pp("/agent/send"), json!({"text": "Which kits are there?"}));
+    until("the permission question", &|| {
+        !events("agent.permission").is_empty()
+    });
+    let q = events("agent.permission").remove(0);
+    let q = &q["data"];
+    assert_eq!(q["title"], "Edit notes.md", "{q}");
+    assert_eq!(q["kind"], "edit");
+    assert_eq!(q["options"][0]["id"], "once");
+    let status = hub.get(&pp("/agent"));
+    assert_eq!(status["session"]["asking"][0], q["request"], "{status}");
+    assert_eq!(status["session"]["busy"], true);
+    // an option the agent did not offer is refused
+    let r = reqwest::blocking::Client::new()
+        .post(format!("{}{}", hub.url, pp("/agent/permission")))
+        .bearer_auth(&hub.token)
+        .json(&json!({"request": q["request"], "option": "always"}))
+        .send()
+        .unwrap();
+    assert_eq!(r.status(), 400);
+    hub.post(
+        &pp("/agent/permission"),
+        json!({"request": q["request"], "option": "once"}),
+    );
+    until("the end of the turn", &|| {
+        !events("agent.turn_end").is_empty()
+    });
+
+    let messages: Vec<(String, String)> = events("agent.message")
+        .iter()
+        .map(|e| {
+            (
+                e["data"]["role"].as_str().unwrap().to_string(),
+                e["data"]["text"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert!(
+        messages.contains(&("thinking".into(), "thinking it over".into())),
+        "{messages:?}"
+    );
+    assert!(
+        messages.contains(&("assistant".into(), "Hello there.".into())),
+        "{messages:?}"
+    );
+    assert!(
+        messages.iter().any(|(r, t)| r == "assistant"
+            && t.starts_with("gamma has ")
+            && t.ends_with("pdk_list is there.")),
+        "{messages:?}"
+    );
+    let tools: Vec<String> = events("agent.tool")
+        .iter()
+        .map(|e| e["data"]["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(tools, ["mcp__gamma__pdk_list", "Edit notes.md"]);
+    let plan = events("agent.plan");
+    assert_eq!(plan[0]["data"]["entries"][1]["content"], "edit the layout");
+    assert_eq!(events("agent.result")[0]["data"]["stop_reason"], "end_turn");
+    assert_eq!(
+        events("agent.permission_answered")[0]["data"]["option"],
+        "once"
+    );
+    // the agent's edit is a checkpoint
+    until("the checkpoint", &|| {
+        events("checkpoint")
+            .iter()
+            .any(|c| c["actor"].as_str().unwrap().starts_with("agent:"))
+    });
+    assert_eq!(
+        std::fs::read_to_string(root.join("notes.md")).unwrap(),
+        "written by the agent\n"
+    );
+
+    // gamma's instructions came with the first prompt only; Stop cancels a turn
+    hub.post(&pp("/agent/send"), json!({"text": "wait"}));
+    until("the second prompt", &|| {
+        std::fs::read_to_string(&log).unwrap().contains("prompt 2")
+    });
+    hub.post(&pp("/agent/stop"), json!({}));
+    until("the cancellation", &|| {
+        std::fs::read_to_string(&log).unwrap().contains("cancel")
+    });
+    let log = std::fs::read_to_string(&log).unwrap();
+    assert!(log.contains("initialize gamma 1"), "{log}");
+    assert!(
+        log.contains(&format!("cwd {}", root.canonicalize().unwrap().display()))
+            || log.contains(&format!("cwd {}", root.display())),
+        "{log}"
+    );
+    assert!(log.contains("gamma tool selected yes"), "{log}");
+    assert!(log.contains("edit selected once"), "{log}");
+    assert!(
+        log.contains("prompt 1 primed Which kits are there?"),
+        "{log}"
+    );
+    assert!(log.contains("prompt 2 plain wait"), "{log}");
+    assert_eq!(hub.get(&pp("/agent"))["session"], Value::Null);
+}

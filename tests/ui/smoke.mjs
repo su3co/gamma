@@ -33,6 +33,32 @@ mkdir -p "$out/frames"; i=1
 while [ $i -le $((fps * seconds)) ]; do f=$(printf '%s/frames/frame_%04d.png' "$out" $i); cp '${frame}' "$f"; echo "Saved: '$f'"; i=$((i+1)); done`);
   env.PIC4D_BLENDER = sh("blender", "echo Blender 4.2.0");
 }
+// an agent that speaks the Agent Client Protocol (a stand-in in Node): a plan, a message and an
+// edit it asks permission for, so the conversation panel shows its question and the answer
+const acpAgent = join(work, "acp-agent.mjs");
+writeFileSync(acpAgent, `import { createInterface } from "node:readline";
+const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
+const up = (u) => out({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "s1", update: u } });
+let prompt = null;
+for await (const line of createInterface({ input: process.stdin })) {
+  const m = JSON.parse(line);
+  if (m.method === "initialize") out({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: {}, agentInfo: { name: "smoke-agent", version: "0.0.1" }, authMethods: [] } });
+  else if (m.method === "session/new") out({ jsonrpc: "2.0", id: m.id, result: { sessionId: "s1" } });
+  else if (m.method === "session/prompt") {
+    prompt = m.id;
+    up({ sessionUpdate: "plan", entries: [{ content: "read the layout", priority: "high", status: "completed" }, { content: "write the notes", priority: "medium", status: "in_progress" }] });
+    up({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Looking at **port:o1** first." } });
+    const call = { toolCallId: "t1", title: "Edit notes.md", kind: "edit", status: "pending", rawInput: { path: "notes.md" } };
+    up({ sessionUpdate: "tool_call", ...call });
+    out({ jsonrpc: "2.0", id: 900, method: "session/request_permission", params: { sessionId: "s1", toolCall: call, options: [{ optionId: "a", name: "Allow once", kind: "allow_once" }, { optionId: "r", name: "Reject", kind: "reject_once" }] } });
+  } else if (m.id === 900) {
+    up({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: m.result.outcome.optionId === "a" ? "Done: the notes are written." : "Left the notes alone." } });
+    out({ jsonrpc: "2.0", id: prompt, result: { stopReason: "end_turn" } });
+  } else if (m.id !== undefined && m.method) out({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "no " + m.method } });
+}
+`);
+mkdirSync(join(work, "cfg"), { recursive: true });
+writeFileSync(join(work, "cfg", "config.toml"), `[agent]\n\n[[agent.acp]]\nid = "smoke-acp"\nname = "Smoke agent"\ncommand = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(acpAgent)}]\n`);
 const gamma = join(root, "target/release/gamma");
 const tHub = Date.now();
 const hub = spawn(gamma, ["hub", "--port", "0", "--ui", join(root, "app/ui/dist")], { env, stdio: "ignore" });
@@ -132,6 +158,29 @@ for (const theme of ["dark", "light"]) {
     });
     if (!shown.titles.includes("wave")) { failed = true; console.log(`FAIL ${theme}: film wave is not listed (${shown.titles.join(", ")})`); }
     if (!shown.loaded && !shown.video) { failed = true; console.log(`FAIL ${theme}: the render of film wave is not shown`); }
+  }
+  // an ACP agent in the conversation panel: its question answered with a button
+  if (theme === "dark") {
+    await page.keyboard.press("1");
+    await page.selectOption('select[aria-label="Agent"]', "smoke-acp");
+    await page.click(".agent >> text=New session");
+    const ok = await page.waitForFunction(() => /smoke-agent 0\.0\.1 session started/.test(document.querySelector(".agent .log")?.textContent ?? ""), null, { timeout: 30000 }).catch(() => null);
+    if (!ok) { failed = true; console.log(`FAIL ${theme}: the ACP agent did not start`); }
+    else {
+      await page.fill('textarea[aria-label="Message to the agent"]', "Write the notes");
+      await page.keyboard.press("Enter");
+      const ask = await page.waitForSelector(".msg.ask .options button", { timeout: 20000 }).catch(() => null);
+      if (!ask) { failed = true; console.log(`FAIL ${theme}: the agent's question is not shown`); }
+      else {
+        await page.screenshot({ path: join(out, `agent-ask-${theme}.png`) });
+        await ask.click();
+        const done = await page.waitForFunction(() => /Done: the notes are written\./.test(document.querySelector(".agent .log")?.textContent ?? ""), null, { timeout: 20000 }).catch(() => null);
+        const panel = await page.evaluate(() => ({ plan: document.querySelectorAll(".agent .msg.plan > div").length, answer: document.querySelector(".agent .msg.ask")?.textContent ?? "", bold: document.querySelector(".agent .msg.assistant b")?.textContent ?? "" }));
+        if (!done || panel.plan !== 2 || !panel.answer.includes("→ Allow once") || panel.bold !== "port:o1") { failed = true; console.log(`FAIL ${theme}: the agent's turn did not finish as asked (${JSON.stringify(panel)})`); }
+        await page.screenshot({ path: join(out, `agent-${theme}.png`) });
+      }
+    }
+    await page.click(".agent >> text=Stop").catch(() => {});
   }
   // select a port from the tree and check the inspector follows
   if ((await page.$("nav.tree >> text=o1")) !== null) {

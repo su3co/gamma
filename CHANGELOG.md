@@ -5,6 +5,21 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+- The conversation panel runs agents that speak the Agent Client Protocol
+  (ACP) as well as Claude Code and Codex: omp, OpenCode, Gemini CLI, Goose
+  and the ACP adapters of Claude Code and Codex, listed with whether each
+  is installed, and any other one named under `[[agent.acp]]` in gamma's
+  config. The agent works in the project folder with gamma's MCP server and
+  gets gamma's instructions and skills with its first message; its
+  messages, thoughts, plan and tool calls show in the panel, its questions
+  before a tool call are answered there with the options it offers
+  (gamma's own tools are allowed without asking), Stop cancels its turn, and
+  each turn ends in a checkpoint as before. An agent that cannot start (no
+  login, a service it needs) is reported with what it said. `gamma agent
+  setup <name>` prints gamma's MCP server for an agent gamma has no set-up
+  for. The panel shows bold and code in replies, names the gamma tools an
+  agent calls from code, folds long thoughts, and a message sent while the
+  agent is still starting waits for it instead of starting a second one.
 - A PDK view and tools for gdsfactory's process design kits: the open kits
   (CORNERSTONE `cspdk.si220`, `si340`, `si500`, `sin200`, `sin300`,
   `ge_on_si`, `si_sus`; SiEPIC EBeam `ubcpdk`; the generic kit; the quantum

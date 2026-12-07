@@ -43,12 +43,43 @@ fn yes() -> bool {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct AgentCfg {
-    /// `claude` or `codex`.
+    /// `claude`, `codex`, an ACP agent gamma knows (`omp`, `opencode`, `gemini`,
+    /// `goose`, `claude-code-acp`, `codex-acp`) or one of `acp` below.
     #[serde(default)]
     pub provider: Option<String>,
-    /// Extra arguments for the agent program.
+    /// Extra arguments for Claude Code.
     #[serde(default)]
     pub args: Vec<String>,
+    /// More agents that speak the Agent Client Protocol over stdio:
+    /// `[[agent.acp]] name = "My agent", command = "my-agent", args = ["acp"]`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub acp: Vec<AcpAgentCfg>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct AcpAgentCfg {
+    /// Short name used to choose it (default: the name, lower case, dashes for spaces).
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    /// A program on PATH or its path.
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+impl AcpAgentCfg {
+    pub fn id(&self) -> String {
+        self.id.clone().unwrap_or_else(|| {
+            self.name
+                .to_ascii_lowercase()
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                .collect::<String>()
+                .trim_matches('-')
+                .to_string()
+        })
+    }
 }
 
 pub fn config_dir() -> PathBuf {

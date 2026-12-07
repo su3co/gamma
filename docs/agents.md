@@ -3,18 +3,52 @@
 gamma is built so that an agent can do everything a person can, in the same
 project, while the person watches. Three ways to connect one:
 
-1. **The conversation panel** in the app runs Claude Code or Codex for you in
-   the project folder with gamma's MCP server attached. Its messages and tool
-   calls appear in the panel, its edits in the views, and the end of each
-   turn is a checkpoint.
+1. **The conversation panel** in the app runs the agent you choose in the
+   project folder with gamma's MCP server attached: Claude Code or Codex,
+   or any agent that speaks the
+   [Agent Client Protocol](https://agentclientprotocol.com) (ACP): omp,
+   OpenCode, Gemini CLI, Goose, and the ACP adapters of Claude Code
+   (`claude-code-acp`) and Codex (`codex-acp`). Its messages, thoughts, plan
+   and tool calls appear in the panel, its edits in the views, and the end
+   of each turn is a checkpoint. When an ACP agent asks before a tool call,
+   the question and the agent's options (allow once, always, reject) appear
+   in the panel; gamma's own tools are allowed without asking, as they are
+   for Claude Code.
 2. **Your own terminal session**: `gamma agent setup claude` writes the
    project's `.mcp.json` and installs gamma's skills into `.claude/skills/`;
    start `claude` in the project. `gamma agent setup codex` prints the Codex
-   configuration and writes `AGENTS.md`.
+   configuration and writes `AGENTS.md`; `gamma agent setup <name>` prints
+   gamma's MCP server for any other agent.
 3. **Any MCP client**: run `gamma mcp --project <folder>` as a stdio MCP
    server.
 
 All three talk to the same hub, so the views follow whichever is working.
+
+## Agents that speak ACP
+
+The panel lists the ACP agents gamma knows and whether each is installed
+(on PATH): `omp acp`, `opencode acp`, `gemini --experimental-acp`,
+`goose acp`, `claude-code-acp`, `codex-acp`. Another one goes in gamma's
+config, `config.toml` in gamma's folder of the system's configuration
+folder (`~/.config/gamma/` on Linux, `~/Library/Application Support/gamma/`
+on macOS, `%APPDATA%\gamma\` on Windows; `gamma agent setup <name>` prints
+the path):
+
+```toml
+[[agent.acp]]
+name = "My agent"            # chosen as "my-agent" (or set id = "...")
+command = "my-agent"         # a program on PATH, or its path
+args = ["acp"]
+```
+
+`[agent] provider` names the agent the panel starts by default. gamma starts
+the agent with the project folder as its working directory, opens an ACP
+session there with gamma's MCP server, and sends gamma's instructions and
+the paths of its skills (written to `.gamma/local/skills/`) with the first
+message. The agent's own login, model and settings are its own: an agent
+that needs a login says so when it starts, and the panel shows what it
+said. Files and terminals stay with the agent (gamma offers neither to it
+over ACP). *Stop* cancels the turn (`session/cancel`) and ends the agent.
 
 ## Tools
 

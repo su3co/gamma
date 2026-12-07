@@ -127,7 +127,10 @@ pub fn router(hub: Hub) -> Router {
         .route("/api/remotes/{name}/install", post(remote_install))
         .route(
             "/api/agents/providers",
-            get(|| async { Json(crate::agent::providers()) }),
+            get(|hub: State<Hub>| async move {
+                let cfg = hub.config.lock().unwrap().agent.clone();
+                Json(crate::agent::providers(&cfg))
+            }),
         )
         .route("/api/config", get(config_get).put(config_put))
         .route("/api/p/{id}", get(project_info))
@@ -169,6 +172,7 @@ pub fn router(hub: Hub) -> Router {
         .route("/api/p/{id}/agent/start", post(agent_start))
         .route("/api/p/{id}/agent/send", post(agent_send))
         .route("/api/p/{id}/agent/stop", post(agent_stop))
+        .route("/api/p/{id}/agent/permission", post(agent_permission))
         .route("/api/p/{id}/circuits", get(circuits))
         .route("/api/p/{id}/circuits/{name}", get(circuit))
         .route("/api/p/{id}/circuits/{name}/run", post(circuit_run))
@@ -1154,7 +1158,7 @@ fn _ev(_: Event) {}
 async fn agent_status(State(hub): State<Hub>, Path(id): Path<String>) -> R<Json<Value>> {
     let ps = proj(&hub, &id)?;
     Ok(Json(
-        json!({"session": hub.agents.status(&ps), "providers": crate::agent::providers()}),
+        json!({"session": hub.agents.status(&ps), "providers": crate::agent::providers(&hub.config.lock().unwrap().agent)}),
     ))
 }
 
@@ -1172,13 +1176,11 @@ async fn agent_start(
     let cfg = hub.config.lock().unwrap().agent.clone();
     let provider = a
         .provider
-        .or(cfg.provider)
+        .or(cfg.provider.clone())
         .unwrap_or_else(|| "claude".into());
     hub.agents.stop(&ps).await?;
     Ok(Json(
-        hub.agents
-            .start(ps, &provider, &hub.worker, &cfg.args)
-            .await?,
+        hub.agents.start(ps, &provider, &hub.worker, &cfg).await?,
     ))
 }
 
@@ -1200,12 +1202,34 @@ async fn agent_send(
                 ps.clone(),
                 cfg.provider.as_deref().unwrap_or("claude"),
                 &hub.worker,
-                &cfg.args,
+                &cfg,
             )
             .await?;
     }
     hub.agents.send(ps, &a.text, &hub.worker).await?;
     Ok(Json(json!({"sent": true})))
+}
+
+#[derive(Deserialize)]
+struct AgentAnswer {
+    request: String,
+    #[serde(default)]
+    option: Option<String>,
+}
+
+/// The person's answer to a permission an ACP agent asked for (no option: refuse the call).
+async fn agent_permission(
+    State(hub): State<Hub>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(a): Json<AgentAnswer>,
+) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    hub.agents
+        .answer(&ps, &a.request, a.option.as_deref(), &actor(&headers))
+        .await
+        .map_err(|e| bad(format!("{e:#}")))?;
+    Ok(Json(json!({"answered": a.request})))
 }
 
 async fn agent_stop(State(hub): State<Hub>, Path(id): Path<String>) -> R<Json<Value>> {

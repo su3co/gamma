@@ -76,7 +76,7 @@ packaging/       update feeds, Linux package repositories, release scripts
 ## 3. Processes
 
 ```
- person                         agent (Claude Code, Codex, ...)
+ person                         agent (Claude Code, Codex, ACP agents, ...)
    |                                 |  stdio MCP
  gamma window (Tauri) ----+     gamma mcp ----+
  browser tab -------------+                   |
@@ -101,6 +101,18 @@ packaging/       update feeds, Linux package repositories, release scripts
 - **gamma mcp** is started by the agent's CLI. It finds or starts the hub and
   forwards tool calls to it, tagging events with the agent's session, so the
   viewers show who changed what.
+- **Agent sessions** of the conversation panel are child processes of the
+  hub in the project folder. Claude Code runs in its streaming JSON mode and
+  Codex once a turn (`codex exec`); any other agent is driven over the Agent
+  Client Protocol: JSON-RPC 2.0 on its stdin and stdout, `initialize`, a
+  `session/new` in the project folder with `gamma mcp` as its MCP server,
+  `session/prompt` per message, and its `session/update` notifications
+  (message and thought chunks, tool calls, plans) turned into events. Its
+  `session/request_permission` requests are allowed for gamma's own tools
+  and otherwise become `agent.permission` events that a window answers
+  (`POST /api/p/{id}/agent/permission`); file and terminal requests are
+  declined. *Stop* answers open questions "cancelled", sends
+  `session/cancel`, waits briefly for the turn to end and ends the process.
 - **gamma worker** runs on a simulation host. It reads a lightsim spec, runs
   it on the requested device and writes newline-delimited JSON to stdout:
   `hello` (version, devices), `plan` (cells, steps, memory), `progress` (step,
@@ -213,7 +225,8 @@ lightsim version, wall time, measured throughput.
 `{"seq", "time", "actor", "kind", "data"}`, appended and fsynced by the hub
 only. Kinds: `file.changed`, `layout.built`, `sim.queued`, `sim.progress`
 (not logged, streamed), `sim.done`, `selection`, `checkpoint`, `comment`,
-`agent.message`, `agent.tool`, `film.queued`, `film.progress`, `film.done`,
+`agent.message`, `agent.tool`, `agent.plan`, `agent.permission`,
+`agent.permission_answered`, `agent.result`, `agent.turn_end`, `film.queued`, `film.progress`, `film.done`,
 `film.log` and `film.frame` (streamed), `pdk.used`, `pdk.show`,
 `pdk.installed`, `pdk.built` (streamed), `error`. On start-up a torn last line is
 dropped. Clients subscribe over a WebSocket and receive every event after the

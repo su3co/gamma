@@ -13,8 +13,9 @@ mesh, sources and monitors, run, results — on top of
 with its engine for circuits of quantum light. The same project holds what a
 chip is made of besides light: its structures and MEMS, simulated by atomsim,
 and its electronics, simulated by electronsim. The agent of your choice
-(Claude Code, Codex, or any MCP client) works in the same project with the
-same tools you use, and every view follows its edits as it makes them.
+(Claude Code, Codex, omp, OpenCode, any agent that speaks the Agent Client
+Protocol, or any MCP client) works in the same project with the same tools
+you use, and every view follows its edits as it makes them.
 
 ![Results of a 1×2 MMI splitter: S-parameters and the field in the core plane](docs/img/results-dark.png)
 
@@ -193,7 +194,10 @@ gamma agent setup codex       # prints the Codex configuration
 ```
 
 Or use the conversation panel in the app, which runs the agent for you and
-checkpoints every turn. Tools and skills: [docs/agents.md](docs/agents.md).
+checkpoints every turn: Claude Code, Codex, or an agent that speaks the
+Agent Client Protocol (omp, OpenCode, Gemini CLI, Goose, or one you name in
+gamma's config), whose questions before a tool call you answer in the panel.
+Tools, skills and ACP agents: [docs/agents.md](docs/agents.md).
 
 ## GPU servers
 

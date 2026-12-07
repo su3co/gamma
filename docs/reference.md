@@ -371,7 +371,7 @@ gamma remote install <NAME> [OPTIONS]
 
 ### `gamma agent`
 
-Connect an agent (Claude Code, Codex) to this project
+Connect an agent (Claude Code, Codex, omp, OpenCode, ...) to this project
 
 ```text
 gamma agent <COMMAND>
@@ -379,7 +379,7 @@ gamma agent <COMMAND>
 
 #### `gamma agent setup`
 
-Write the MCP configuration an agent CLI reads in this project (.mcp.json for Claude Code; prints the Codex command)
+Write the MCP configuration an agent CLI reads in this project (.mcp.json for Claude Code; prints what to add for Codex or another agent)
 
 ```text
 gamma agent setup [<PROVIDER>]
@@ -387,7 +387,7 @@ gamma agent setup [<PROVIDER>]
 
 | Argument | Meaning |
 |---|---|
-| `<PROVIDER>` | claude or codex (default: `claude`) |
+| `<PROVIDER>` | claude, codex, or the name of another agent (default: `claude`) |
 
 #### `gamma agent send`
 

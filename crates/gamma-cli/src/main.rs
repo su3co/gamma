@@ -260,7 +260,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: RemoteCmd,
     },
-    /// Connect an agent (Claude Code, Codex) to this project
+    /// Connect an agent (Claude Code, Codex, omp, OpenCode, ...) to this project
     Agent {
         #[command(subcommand)]
         cmd: AgentCmd,
@@ -334,9 +334,9 @@ enum RemoteCmd {
 
 #[derive(Subcommand)]
 enum AgentCmd {
-    /// Write the MCP configuration an agent CLI reads in this project (.mcp.json for Claude Code; prints the Codex command)
+    /// Write the MCP configuration an agent CLI reads in this project (.mcp.json for Claude Code; prints what to add for Codex or another agent)
     Setup {
-        /// claude or codex
+        /// claude, codex, or the name of another agent
         #[arg(default_value = "claude")]
         provider: String,
     },
@@ -1369,7 +1369,17 @@ fn agent_setup(root: &Path, provider: &str) -> Result<()> {
                 root.display()
             );
         }
-        other => bail!("unknown agent '{other}': claude or codex"),
+        other => {
+            println!(
+                "add gamma's MCP server to {other}'s MCP servers (stdio):\n\n  command: {}\n  args: [\"mcp\"]\n\nthen start {other} in {}; gamma's skills are in {}. \
+                 To have {other} work inside gamma's window instead, choose it in the agent panel (it must speak the Agent Client Protocol; \
+                 one gamma does not list goes under [[agent.acp]] in {}).",
+                exe.display(),
+                root.display(),
+                root.join(".claude/skills").display(),
+                gamma_hub::config::UserConfig::path().display()
+            );
+        }
     }
     Ok(())
 }
