@@ -51,7 +51,7 @@ pub struct Material {
     /// Name in lightsim's material library (dispersive model).
     #[serde(default)]
     pub lightsim: Option<String>,
-    /// Independent-particle dielectric response fitted over a wavelength interval.
+    /// Optical dielectric response fitted over a wavelength interval.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dispersion: Option<Dispersion>,
     #[serde(default)]

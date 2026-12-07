@@ -176,6 +176,52 @@ pub fn summary(r: &Value) -> Summary {
             "series":states.iter().enumerate().map(|(i,y)|json!({"name":if states.len()==1 {"DOS"} else if i==0 {"spin up"} else {"spin down"},"y":y})).collect::<Vec<_>>()}));
     }
     let o = &r["optics"];
+    if let Some(method) = o["method"].as_str() {
+        let mut rows = vec![
+            json!(["method", method]),
+            json!(["spectrum from", o["source"]]),
+        ];
+        for (key, label) in [
+            ("eps_inf_mean", "clamped-ion ε∞ (trace / 3)"),
+            ("scale_factor", "scale factor (mean susceptibility)"),
+            ("f_sum_ratio", "raw f-sum / valence f-sum"),
+        ] {
+            if let Some(v) = o[key].as_f64() {
+                rows.push(json!([label, num(v)]));
+            }
+        }
+        for (key, label) in [
+            ("scale_xyz", "scale factors (x, y, z)"),
+            ("f_sum_window_ev", "f-sum energy window (eV)"),
+            ("k_shift", "optical mesh shift (half steps)"),
+        ] {
+            if let Some(v) = numbers(&o[key]) {
+                rows.push(json!([
+                    label,
+                    v.iter()
+                        .map(|&x| if x.fract() == 0.0 {
+                            x.to_string()
+                        } else {
+                            num(x)
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ]));
+            }
+        }
+        if let Some(tensor) = o["eps_inf"].as_array() {
+            for (axis, row) in ["x", "y", "z"].iter().zip(tensor) {
+                if let Some(v) = numbers(row) {
+                    rows.push(json!([
+                        format!("ε∞ ({axis} row)"),
+                        v.into_iter().map(num).collect::<Vec<_>>().join(", ")
+                    ]));
+                }
+            }
+        }
+        s.tables
+            .push(json!({"title":"Optical response","rows":rows}));
+    }
     if let Some(x) = numbers(&o["wavelength_nm"]) {
         s.plots.push(
             json!({"title":"Optical constants","xlabel":"wavelength (nm)","x":x,"log_x":true,
@@ -203,5 +249,27 @@ mod tests {
         assert_eq!(summary.plots[3]["series"][1]["y"], meta["optics"]["k"]);
         assert_eq!(summary.tables[1]["rows"][0][1], "indirect");
         assert_eq!(summary.tables[2]["rows"][5][1], "15.395349");
+        let optics = &summary.tables[3];
+        assert_eq!(optics["title"], "Optical response");
+        let rows = optics["rows"].as_array().unwrap();
+        for row in [
+            json!(["method", "DFPT-normalized Kramers–Kronig"]),
+            json!(["spectrum from", "epsilon.x"]),
+            json!(["clamped-ion ε∞ (trace / 3)", "13.005238"]),
+            json!(["scale factor (mean susceptibility)", "0.238453"]),
+            json!(["raw f-sum / valence f-sum", "3.301413"]),
+        ] {
+            assert!(rows.contains(&row), "{row}");
+        }
+        assert_eq!(
+            super::summary(
+                &json!({"optics": {"method": "Independent-particle", "source": "epsilon.x"}})
+            )
+            .tables[1]["rows"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
     }
 }

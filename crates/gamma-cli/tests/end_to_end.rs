@@ -1668,7 +1668,19 @@ pseudos = {Si = "Si.pbe-mt_fhi.UPF"}
         String::from_utf8_lossy(&output.stderr)
     );
     let stack = gamma_core::Stack::load(&root.join("stack.toml")).unwrap();
-    let model = stack.material("si").unwrap().dispersion.as_ref().unwrap();
+    let material = stack.material("si").unwrap();
+    let model = material.dispersion.as_ref().unwrap();
+    let meta: Value = serde_json::from_slice(
+        &std::fs::read(
+            root.join("results/studies/crystal")
+                .join(&model.run)
+                .join("meta.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(meta["optics"]["method"], "DFPT-normalized Kramers–Kronig");
+    assert!((material.index.unwrap() - meta["nk_1550_nm"][0].as_f64().unwrap()).abs() < 0.001);
     assert_eq!(model.run, run["run"]);
     assert!(model.rms_epsilon < 0.1);
     let setup = hub.get(&path("/sims/wire/setup"));
