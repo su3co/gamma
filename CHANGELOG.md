@@ -48,6 +48,8 @@ section is copied into the update feed and the release notes.
   another version, if that hub runs nothing (no job, no agent turn): the
   app went on with the hub of the version before, so going back from a
   version whose hub was broken did not help until that hub ended.
+- Going back to the kept version removes the kept copy (it is the installed
+  version then); it stayed in gamma's data folder until the next update.
 - The numbers of a study's result tables stay on one line; a wide matrix
   (the capacitances of many conductors) scrolls sideways.
 - Built with lightsim 0.1.3 (67c5507c): bodies that share a face in a cell

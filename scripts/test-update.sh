@@ -79,6 +79,8 @@ fi
 step() { echo "\$ gamma-app $*"; "$APP" "$@"; }
 v() { "$APP" --version-info | $PY -c "import json,sys; print(json.load(sys.stdin)['version'])"; }
 fail() { echo "FAILED: $*"; exit 1; }
+# after a rollback the kept copy is the installed version: nothing stays behind
+kept_gone() { [ -z "$(ls -A "$GAMMA_DATA_DIR/updates/previous" 2>/dev/null)" ] || fail "the kept copy stayed after the rollback"; }
 # Windows: the installer that `--self-update` started has finished (the version it
 # lists under Settings > Apps is the new one and no installer runs any more)
 installed() { # version
@@ -115,6 +117,7 @@ fi
 echo "== after update: 0.9.1, on probation"
 step --rollback
 [ "$(v)" = "0.9.0" ] || fail "manual rollback"
+kept_gone
 echo "== manual rollback: 0.9.0"
 step --self-update stable >/dev/null
 installed 0.9.1
@@ -123,6 +126,7 @@ installed 0.9.1
 # the version-info calls above already count; the next start restores the kept version
 for i in 1 2 3; do "$APP" --version-info >/dev/null || true; done
 [ "$(v)" = "0.9.0" ] || fail "automatic rollback after failed starts"
+kept_gone
 echo "== automatic rollback after failed starts: 0.9.0"
 # a tampered signature is refused
 $PY - "$WORK/feed/stable/latest.json" <<'PY'

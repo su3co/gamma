@@ -257,6 +257,12 @@ fn restore() -> Result<String> {
         installed_version: Some(v.clone()),
         backup: None,
     })?;
+    // the kept copy is the installed version now
+    let _ = if backup.is_dir() {
+        std::fs::remove_dir_all(&backup)
+    } else {
+        std::fs::remove_file(&backup)
+    };
     Ok(v)
 }
 
