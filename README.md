@@ -51,8 +51,8 @@ same tools you use, and every view follows its edits as it makes them.
 - **One hub per machine** owns the event log, file watching, git, jobs and
   agent processes; the desktop window, browser tabs, the CLI and the MCP
   server are its clients.
-- **Desktop app for macOS and Linux** (Windows to follow) with signed
-  automatic updates, stable and beta channels, and rollback.
+- **Desktop app for macOS, Linux and Windows** with signed automatic
+  updates, stable and beta channels, and rollback.
 
 | | |
 |---|---|

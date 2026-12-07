@@ -69,6 +69,26 @@ that the package manager handles updates.
 `<repository>` is the address the release is published at (not yet chosen;
 see [release.md](release.md)).
 
+## Windows (x86_64, Windows 10 and 11)
+
+1. Run `gamma_<version>_x64-setup.exe`. It installs gamma for your user, without
+   administrator rights, into `%LOCALAPPDATA%\gamma`, puts that folder on your
+   PATH (for new terminals, so `gamma` works there and for agents) and adds gamma
+   to Settings → Apps, whose uninstaller removes both. The installer is not
+   code-signed yet: Windows SmartScreen says "Windows protected your PC";
+   choose More info, then Run anyway.
+2. For project scripts and the engines, install [Python](https://www.python.org/downloads/windows/)
+   and, in the project's environment, `pip install gdsfactory lightsim atomsim electronsim`.
+   gdsfactory reads layouts through KLayout, which needs Microsoft's Visual C++
+   runtime: on a Windows that does not have it yet, `import gdsfactory` fails
+   with "DLL load failed"; install it from
+   [Microsoft](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+3. `interpreter = "python3"` in `gamma.toml`, the default, means `python` on
+   Windows, the name Python's installer puts on PATH; or name the environment's
+   interpreter, `.venv/Scripts/python.exe`.
+
+Updates work as on macOS: signed archives, channels and rollback.
+
 ### GPUs
 
 Every build of gamma runs simulations on the GPU of the machine it is on
@@ -77,7 +97,9 @@ GPUs: `metal:0`). Nothing has to be installed for it beyond the GPU's own
 driver: the Vulkan loader is opened at run time, and a machine without a GPU
 runs on the CPU.
 
-The Linux packages also contain NVIDIA's own interface (`cuda:0`, and
+On Windows simulations run on the CPU or, through Vulkan, on the GPU (the
+Vulkan path has not been run on a Windows GPU yet). The Linux packages also
+contain NVIDIA's own interface (`cuda:0`, and
 several cards for one run with `cuda:0,1`). It loads the NVIDIA driver at
 run time (CUDA 13, driver 580 or newer). A card it lists is not listed a
 second time through Vulkan.

@@ -167,8 +167,8 @@ pub struct Project {
 impl Project {
     /// Open the project whose root is `dir` or one of its parents.
     pub fn discover(dir: &Path) -> Result<Project> {
-        let dir = dir
-            .canonicalize()
+        // (dunce: the plain C:\... form on Windows rather than \\?\C:\..., which some programs cannot read)
+        let dir = dunce::canonicalize(dir)
             .with_context(|| format!("no such folder: {}", dir.display()))?;
         let mut cur: Option<&Path> = Some(&dir);
         while let Some(d) = cur {
@@ -184,8 +184,7 @@ impl Project {
     }
 
     pub fn open(root: &Path) -> Result<Project> {
-        let root = root
-            .canonicalize()
+        let root = dunce::canonicalize(root)
             .with_context(|| format!("no such folder: {}", root.display()))?;
         let p = root.join(MANIFEST);
         let text =
@@ -266,10 +265,15 @@ impl Project {
     }
 
     /// The interpreter for generators: a relative path is taken from the project root.
+    /// On Windows the bare name `python3`, the default, is `python`: Python's
+    /// installer for Windows puts no `python3` program on PATH (the only one
+    /// there is usually the Microsoft Store's placeholder).
     pub fn python(&self) -> PathBuf {
         let i = &self.manifest.python.interpreter;
         if i.contains('/') || i.contains('\\') {
             self.path(i)
+        } else if cfg!(windows) && i == "python3" {
+            PathBuf::from("python")
         } else {
             PathBuf::from(i)
         }
@@ -406,6 +410,10 @@ ssh = "me@host"
         );
         // a bare name comes from PATH, and so do the programs installed with it
         assert!(project("python3").python_programs().is_empty());
+        // the default, python3, is a program every system has: on Windows it is called python
+        let want = if cfg!(windows) { "python" } else { "python3" };
+        assert_eq!(project("python3").python(), PathBuf::from(want));
+        assert_eq!(project("py").python(), PathBuf::from("py"));
     }
 
     #[test]

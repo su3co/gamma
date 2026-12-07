@@ -8,6 +8,7 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
+gamma-core.workspace = true
 gamma-quantum.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -18,6 +18,7 @@ pub mod gds;
 pub mod geom;
 pub mod layout;
 pub mod netlist;
+pub mod process;
 pub mod project;
 pub mod refs;
 pub mod stack;

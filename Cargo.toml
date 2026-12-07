@@ -29,15 +29,16 @@ repository = "https://github.com/su3co/gamma"
 rust-version = "1.99"
 
 [workspace.dependencies]
+dunce = "1.0.5"
 gamma-core = { path = "crates/gamma-core" }
 gamma-sim = { path = "crates/gamma-sim" }
 gamma-quantum = { path = "crates/gamma-quantum" }
 gamma-studies = { path = "crates/gamma-studies" }
 gamma-render = { path = "crates/gamma-render" }
 gamma-hub = { path = "crates/gamma-hub" }
-lightsim-core = { git = "https://github.com/su3co/lightsim", rev = "5b0c0041f2b5c6f4d1879f7643d519ddc4275131" }
-lightsim-cuda = { git = "https://github.com/su3co/lightsim", rev = "5b0c0041f2b5c6f4d1879f7643d519ddc4275131" }
-lightsim-wgpu = { git = "https://github.com/su3co/lightsim", rev = "5b0c0041f2b5c6f4d1879f7643d519ddc4275131" }
+lightsim-core = { git = "https://github.com/su3co/lightsim", rev = "67c5507c5e83b60d71035494dc6f4290d39927db" }
+lightsim-cuda = { git = "https://github.com/su3co/lightsim", rev = "67c5507c5e83b60d71035494dc6f4290d39927db" }
+lightsim-wgpu = { git = "https://github.com/su3co/lightsim", rev = "67c5507c5e83b60d71035494dc6f4290d39927db" }
 cuda-core = { git = "https://github.com/NVIDIA/cuda-rust.git", rev = "8046b9e9d696d5ea8e7c068d73061bf8b9b64f64" }
 num-complex = "0.4"
 serde = { version = "1", features = ["derive"] }

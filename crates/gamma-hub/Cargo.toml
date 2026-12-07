@@ -13,6 +13,7 @@ cuda = ["gamma-sim/cuda"]
 wgpu = ["gamma-sim/wgpu"]
 
 [dependencies]
+dunce.workspace = true
 gamma-core.workspace = true
 gamma-sim.workspace = true
 gamma-quantum.workspace = true

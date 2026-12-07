@@ -285,7 +285,7 @@ impl Jobs {
             .unwrap_or_else(|_| sim.to_json());
         gamma_core::fsutil::atomic_write(&spec_path, text.as_bytes())?;
         let p = ps.snapshot();
-        let commit = std::process::Command::new("git")
+        let commit = gamma_core::process::command("git")
             .arg("-C")
             .arg(&p.root)
             .args(["rev-parse", "HEAD"])
@@ -307,6 +307,7 @@ impl Jobs {
         let outcome = match &req.host {
             None => {
                 let mut cmd = tokio::process::Command::new(&worker);
+                gamma_core::process::quiet(cmd.as_std_mut());
                 cmd.args(["worker", "run"])
                     .arg(&spec_path)
                     .args([
@@ -437,6 +438,7 @@ impl Jobs {
                 // one `bash -c` so `~` and quoting in the worker command work
                 parts.extend(["bash".to_string(), "-c".to_string(), worker_cmd.clone()]);
                 let mut c = tokio::process::Command::new(&parts[0]);
+                gamma_core::process::quiet(c.as_std_mut());
                 c.args(&parts[1..]);
                 c
             }

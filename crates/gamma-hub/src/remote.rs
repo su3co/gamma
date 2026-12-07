@@ -20,6 +20,7 @@ pub fn workdir(r: &RemoteCfg) -> String {
 /// `ssh` with batch mode (no password prompts; keys or an agent are required).
 pub fn ssh(r: &RemoteCfg) -> Command {
     let mut c = Command::new("ssh");
+    gamma_core::process::quiet(c.as_std_mut());
     c.args([
         "-o",
         "BatchMode=yes",

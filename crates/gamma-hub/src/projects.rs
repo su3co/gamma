@@ -242,6 +242,7 @@ impl ProjectState {
             json!({"target": what, "script": script}),
         );
         let mut cmd = tokio::process::Command::new(&py);
+        gamma_core::process::quiet(cmd.as_std_mut());
         cmd.arg(script)
             .current_dir(&p.root)
             .env("GAMMA_PROJECT", &p.root)
@@ -620,7 +621,7 @@ pub fn init_from_gds(
         .to_string_lossy()
         .to_string();
     let gds_rel = format!("layout/{gname}");
-    if gds.canonicalize()? != root.join(&gds_rel).canonicalize().unwrap_or_default() {
+    if dunce::canonicalize(gds)? != dunce::canonicalize(root.join(&gds_rel)).unwrap_or_default() {
         std::fs::copy(gds, root.join(&gds_rel))?;
     }
     let ports_rel = match ports {

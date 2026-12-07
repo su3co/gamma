@@ -4,10 +4,9 @@
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use std::path::Path;
-use std::process::Command;
 
 fn git(root: &Path, args: &[&str]) -> Result<String> {
-    let out = Command::new("git")
+    let out = gamma_core::process::command("git")
         .arg("-C")
         .arg(root)
         .args(args)
@@ -24,7 +23,7 @@ fn git(root: &Path, args: &[&str]) -> Result<String> {
 }
 
 pub fn available() -> bool {
-    Command::new("git")
+    gamma_core::process::command("git")
         .arg("--version")
         .output()
         .map(|o| o.status.success())
@@ -147,7 +146,7 @@ pub fn list(root: &Path) -> Result<Vec<Checkpoint>> {
 
 /// A file as it was at a commit.
 pub fn show(root: &Path, commit: &str, rel: &str) -> Result<Vec<u8>> {
-    let out = Command::new("git")
+    let out = gamma_core::process::command("git")
         .arg("-C")
         .arg(root)
         .args(["show", &format!("{commit}:{rel}")])

@@ -341,7 +341,7 @@ impl ExternalEngine {
     /// The version the program reports; `None` when it does not answer
     /// (not the engine, or a lightsim without the quantum commands).
     pub fn version(&self) -> Option<String> {
-        let out = std::process::Command::new(&self.program)
+        let out = gamma_core::process::command(&self.program)
             .args(&self.prefix)
             .arg("--version")
             .output()
@@ -352,7 +352,7 @@ impl ExternalEngine {
 
     /// Run a document; progress lines go to `on_progress`; returns the result JSON.
     pub fn run(&self, circuit: &Path, on_progress: &mut dyn FnMut(Progress)) -> Result<Value> {
-        let mut child = std::process::Command::new(&self.program)
+        let mut child = gamma_core::process::command(&self.program)
             .args(&self.prefix)
             .arg("run")
             .arg(circuit)

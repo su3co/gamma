@@ -60,8 +60,7 @@ impl Hub {
     }
 
     pub fn open(&self, root: &Path) -> Result<Arc<ProjectState>> {
-        let root = root
-            .canonicalize()
+        let root = dunce::canonicalize(root)
             .map_err(|e| anyhow::anyhow!("cannot open {}: {e}", root.display()))?;
         let id = crate::projects::project_id(&root);
         if let Some(p) = self.projects.lock().unwrap().get(&id) {

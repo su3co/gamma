@@ -512,10 +512,19 @@ fn real_main(cli: &Cli) -> Result<()> {
             match gamma_hub::read_hub_info() {
                 Some(i) if gamma_hub::discovery::alive(&i) => {
                     #[cfg(unix)]
-                    {
-                        std::process::Command::new("kill")
-                            .arg(i.pid.to_string())
-                            .status()?;
+                    let st = std::process::Command::new("kill")
+                        .arg(i.pid.to_string())
+                        .status()?;
+                    #[cfg(windows)]
+                    let st = gamma_core::process::command("taskkill")
+                        .args(["/PID", &i.pid.to_string(), "/T", "/F"])
+                        .stdout(std::process::Stdio::null())
+                        .status()?;
+                    #[cfg(not(any(unix, windows)))]
+                    let st: std::process::ExitStatus =
+                        anyhow::bail!("stopping the hub is not supported here");
+                    if !st.success() {
+                        anyhow::bail!("could not stop the hub (pid {})", i.pid);
                     }
                     println!("stopped the hub (pid {})", i.pid);
                 }
@@ -1068,7 +1077,7 @@ largest magnitude {:.6e} {unit} at {a} = {:.6e} m, {b} = {:.6e} m",
                 cli,
                 &c.post(
                     &format!("/api/remotes/{}/install", enc(name)),
-                    json!({"binary": binary.canonicalize()?}),
+                    json!({"binary": dunce::canonicalize(binary)?}),
                 )?,
                 |v| serde_json::to_string_pretty(v).unwrap_or_default(),
             ),

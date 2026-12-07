@@ -5,6 +5,27 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+- Windows: the release builds an installer for x86_64
+  (`gamma_<version>_x64-setup.exe`, for the current user, not code-signed
+  yet) and its signed update; the installer puts gamma's folder on the
+  user's PATH and its uninstaller takes it off. Fixes found by installing it
+  on Windows 11:
+  - A hub that `gamma` started kept the output pipe of the command open, so a
+    script or an agent reading `gamma`'s output waited for ever. The hub now
+    starts with no console and none of the command's handles.
+  - Programs that the hub or the app start (git, Python, the engines, ssh,
+    agents) no longer open a console window each on the desktop.
+  - `interpreter = "python3"`, the default, means `python` on Windows, where
+    Python's installer puts no `python3` program on PATH.
+  - Paths are shown and passed as `C:\...`, not `\\?\C:\...`.
+  - `gamma stop` stops the hub on Windows (it only did on macOS and Linux,
+    and said it had); it reports a hub it could not stop.
+  - Claude Code and Codex are found when installed as `claude.cmd` or
+    `codex.exe`.
+- Built with lightsim 0.1.3 (67c5507c): bodies that share a face in a cell
+  (a ridge on a slab) leave no seam in the permittivity of the FDTD grid,
+  which made the mode index of such a rib up to 0.02 low.
+
 - Studies of two more engines in a project (`[[study]]` in `gamma.toml`):
   atomsim for structures and MEMS (a JSON study file) and electronsim for
   electronic circuits (a SPICE netlist). A Studies view, `gamma study` and

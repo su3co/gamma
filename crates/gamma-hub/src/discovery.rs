@@ -99,12 +99,9 @@ pub fn connect_or_spawn_with(program: &std::path::Path, args: &[&str]) -> Result
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
-    cmd.spawn()
+    // its own process group, and on Windows no console and none of this process's handles
+    // (a hub that kept the output pipe of `gamma` open made every script that read it wait)
+    gamma_core::process::spawn_detached(&mut cmd)
         .with_context(|| format!("starting the hub ({})", program.display()))?;
     for _ in 0..100 {
         std::thread::sleep(Duration::from_millis(50));

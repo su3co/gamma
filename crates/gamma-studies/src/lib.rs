@@ -97,7 +97,7 @@ impl Engine {
 
     /// The version the program reports (`atomsim 0.1.0` gives `0.1.0`).
     pub fn version(&self) -> Option<String> {
-        let out = std::process::Command::new(&self.program)
+        let out = gamma_core::process::command(&self.program)
             .arg("--version")
             .output()
             .ok()?;
@@ -117,7 +117,7 @@ impl Engine {
     pub fn run(&self, file: &Path, dir: &Path, device: Option<&str>) -> Result<Value> {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         let results = dir.join("results.json");
-        let mut cmd = std::process::Command::new(&self.program);
+        let mut cmd = gamma_core::process::command(&self.program);
         match self.kind {
             Kind::Atomsim => {
                 cmd.arg("run")

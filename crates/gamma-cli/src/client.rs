@@ -103,8 +103,7 @@ impl Client {
 
     /// Open the project containing `dir`; returns its id.
     pub fn open(&self, dir: &Path) -> Result<String> {
-        let dir = dir
-            .canonicalize()
+        let dir = dunce::canonicalize(dir)
             .with_context(|| format!("no such folder {}", dir.display()))?;
         let v = self.post("/api/open", json!({"path": dir}))?;
         v["id"]

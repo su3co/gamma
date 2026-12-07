@@ -73,9 +73,18 @@ pub fn mcp_config(root: &Path, gamma: &Path) -> Value {
 }
 
 fn which(prog: &str) -> Option<PathBuf> {
+    // (on Windows a program is `claude.exe`, or `claude.cmd` as npm installs it)
+    let names: Vec<String> = if cfg!(windows) {
+        [".exe", ".cmd", ".bat", ""]
+            .iter()
+            .map(|e| format!("{prog}{e}"))
+            .collect()
+    } else {
+        vec![prog.to_string()]
+    };
     std::env::var_os("PATH").and_then(|p| {
         std::env::split_paths(&p)
-            .map(|d| d.join(prog))
+            .flat_map(|d| names.iter().map(move |n| d.join(n)).collect::<Vec<_>>())
             .find(|f| f.is_file())
     })
 }
@@ -115,6 +124,7 @@ impl Agents {
                 let prog = which("claude")
                     .context("Claude Code (`claude`) is not installed or not on PATH")?;
                 let mut cmd = Command::new(prog);
+                gamma_core::process::quiet(cmd.as_std_mut());
                 cmd.args([
                     "-p",
                     "--input-format",
@@ -219,6 +229,7 @@ impl Agents {
                 let root = ps.root();
                 let prog = which("codex").context("codex not on PATH")?;
                 let mut cmd = Command::new(prog);
+                gamma_core::process::quiet(cmd.as_std_mut());
                 cmd.arg("exec");
                 if let Some(r) = &sess.resume {
                     cmd.args(["resume", r]);
