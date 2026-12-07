@@ -633,24 +633,22 @@ fn find_resources(folder: &str, source: &str, marker: &str) -> Option<PathBuf> {
     let dir = exe.parent()?;
     // Prefer source resources for a checkout build. Installed applications
     // resolve resources relative to the executable, independent of the cwd.
-    let checkout = dir
-        .join(".cargo-lock")
-        .is_file()
-        .then(|| {
-            dir.ancestors()
-                .find(|p| p.join("crates/gamma-cli/Cargo.toml").is_file())
-        })
-        .flatten();
-    checkout
-        .into_iter()
-        .map(|p| p.join(source))
-        .chain([
-            dir.join(folder),
-            dir.join("../share/gamma").join(folder),
-            dir.join("../Resources").join(folder),
-            dir.join("../lib/gamma").join(folder),
-        ])
-        .find(|p| p.join(marker).is_file())
+    if dir.join(".cargo-lock").is_file() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(source);
+        if path.join(marker).is_file() {
+            return Some(path);
+        }
+    }
+    [
+        dir.join(folder),
+        dir.join("../share/gamma").join(folder),
+        dir.join("../Resources").join(folder),
+        dir.join("../lib/gamma").join(folder),
+    ]
+    .into_iter()
+    .find(|p| p.join(marker).is_file())
 }
 
 struct HubService {
