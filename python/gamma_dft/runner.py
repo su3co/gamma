@@ -3,7 +3,6 @@
 import json
 import os
 import shutil
-import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
@@ -19,6 +18,7 @@ from phonopy import Phonopy
 from phonopy.structure.atoms import PhonopyAtoms
 from scipy.constants import c, h, electron_volt
 
+from .qelog import run_logged
 from .pseudos import digest, resolve
 
 try:
@@ -142,16 +142,7 @@ class Calculation:
         # Relative paths in solver inputs also work in a bind-mounted container.
         env = os.environ.copy()
         env.setdefault("OMP_NUM_THREADS", "1")
-        with inp.open("rb") as src, log.open("wb") as dst:
-            r = subprocess.run(
-                [*self.prefix, exe], stdin=src, stdout=dst, stderr=subprocess.STDOUT, cwd=self.out, env=env
-            )
-        text = log.read_text(errors="replace")
-        if r.returncode or "JOB DONE." not in text or "convergence NOT achieved" in text:
-            errors = [line.strip() for line in text.splitlines() if "error" in line.lower()]
-            raise ValueError(
-                f"{label} failed, see {log.name}: {errors[-1] if errors else text.strip()[-500:]}"
-            )
+        run_logged([*self.prefix, exe], inp, log, env, self.s.get("max_log_mb", 200))
 
     def pw(self, atoms, stage, calculation, mesh, prefix="gamma", **kwargs):
         s = self.s

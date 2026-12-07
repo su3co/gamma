@@ -88,3 +88,19 @@ def test_silicon_with_qe(tmp_path):
     assert json.loads((tmp_path / "run/meta.json").read_text())["qe_version"] == meta["qe_version"]
     with pytest.raises(ValueError, match="empty"):
         run(EXAMPLE, tmp_path / "run")
+
+
+def test_qe_log_limit_stops_a_flood_and_reports_distinct_errors(tmp_path):
+    import sys
+    from gamma_dft.qelog import run_logged
+
+    inp, log = tmp_path / "stage.in", tmp_path / "stage.out"
+    inp.touch()
+    command = [
+        sys.executable, "-c",
+        "import os\nwhile True: os.write(2, b'cannot register memory\\nerror allocating buffer\\n' * 5000)",
+    ]
+    with pytest.raises(ValueError, match="exceeded max_log_mb") as error:
+        run_logged(command, inp, log, os.environ, 1 / 64)
+    assert log.stat().st_size == 16384
+    assert str(error.value).endswith("cannot register memory | error allocating buffer")
