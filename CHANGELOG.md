@@ -40,6 +40,10 @@ section is copied into the update feed and the release notes.
   1280 px wide (with Windows' fonts and controls the agent panel ran past
   the edge). The folder field of the start page shows a Windows path on
   Windows.
+- The hub that the desktop app starts no longer exits while a window is
+  open on a project: it counted only jobs and agent sessions as activity, so
+  after 30 minutes without either it ended and left the window disconnected.
+  The start page asks the app for a hub again if its hub has ended.
 - The numbers of a study's result tables stay on one line; a wide matrix
   (the capacitances of many conductors) scrolls sideways.
 - Built with lightsim 0.1.3 (67c5507c): bodies that share a face in a cell

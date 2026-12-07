@@ -428,7 +428,10 @@ fn run_hub(port: u16, ui: Option<PathBuf>, idle_exit_min: u64, print_url: bool) 
                 let mut idle_since = std::time::Instant::now();
                 loop {
                     tokio::time::sleep(Duration::from_secs(30)).await;
-                    let busy = h2.jobs.active() > 0 || !h2.agents.sessions.lock().unwrap().is_empty();
+                    // a job, an agent session or an open window keeps the hub running
+                    let busy = h2.jobs.active() > 0
+                        || !h2.agents.sessions.lock().unwrap().is_empty()
+                        || h2.clients.load(std::sync::atomic::Ordering::Relaxed) > 0;
                     if busy {
                         idle_since = std::time::Instant::now();
                     } else if idle_since.elapsed() > Duration::from_secs(idle_exit_min * 60) {

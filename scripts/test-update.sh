@@ -95,9 +95,21 @@ installed() { # version
 
 echo "== installed: $(v)"
 step --check-update stable
+HUB=
+if [ "$WIN" = 1 ]; then
+  # a hub running from gamma's folder, as the desktop app leaves one: Windows does not let a
+  # running program be replaced, so the installer of the update has to stop it
+  "$(dirname "$APP")/gamma.exe" hub --idle-exit-min 10 >/dev/null 2>&1 & HUB=$!
+  sleep 3
+  kill -0 "$HUB" 2>/dev/null || fail "the hub did not start"
+fi
 step --self-update stable
 installed 0.9.1
 [ "$(v)" = "0.9.1" ] || fail "update did not install"
+if [ -n "$HUB" ]; then
+  ! kill -0 "$HUB" 2>/dev/null || fail "the update left the hub running"
+  echo "== the installer stopped the running hub"
+fi
 echo "== after update: 0.9.1, on probation"
 step --rollback
 [ "$(v)" = "0.9.0" ] || fail "manual rollback"

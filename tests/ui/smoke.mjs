@@ -73,6 +73,9 @@ for (const theme of ["dark", "light"]) {
   await page.waitForSelector("nav.tree .row", { timeout: 15000 });
   await page.waitForFunction(() => document.querySelector("#layout-meta")?.textContent, null, { timeout: 15000 }).catch(() => {});
   timings.push(`${theme}: project open and layout drawn ${Date.now() - tLoad} ms`);
+  // an open window counts as a client of the hub, which keeps a hub that exits when idle running
+  const clients = (await (await fetch(`${base}/api/hub`, { headers: { Authorization: `Bearer ${info.token}` } })).json()).clients;
+  if (!(clients >= 1)) { failed = true; console.log(`FAIL ${theme}: the hub counts ${clients} open windows`); }
   for (const [key, name] of [["1", "layout"], ["2", "3d"], ["3", "setup"], ["4", "run"], ["5", "results"], ["6", "circuit"], ["7", "studies"], ["8", "history"]]) {
     await page.keyboard.press(key);
     await sleep(name === "setup" || name === "results" || name === "studies" ? 2500 : 1200);

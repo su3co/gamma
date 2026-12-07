@@ -49,12 +49,23 @@ function fatal(title: string, text: string) {
 
 function startScreen(info: any) {
   const path = el("input", { type: "text", placeholder: navigator.userAgent.includes("Windows") ? "C:\\path\\to\\project" : "/path/to/project", style: { width: "min(460px, 80vw)", background: "var(--ground-2)", border: "1px solid var(--rule)", padding: "8px 10px", borderRadius: "3px", font: "13px var(--mono)" } }) as HTMLInputElement;
+  // The start page holds no event stream, so the desktop app's hub may have ended while it was
+  // shown (it exits when idle): when it cannot be reached, ask the app for a hub again (it starts
+  // one) and try once more.
+  const post = async (url: string, body: any) => {
+    try { return await store.hub.post(url, body); }
+    catch (e) {
+      if (!(e instanceof TypeError) || !inTauri()) throw e;
+      store.hub = new Hub(await findHub());
+      return await store.hub.post(url, body);
+    }
+  };
   const open = async (p: string) => {
-    try { const pr = await store.hub.post("/api/open", { path: p }); await openProject(pr, info); }
+    try { const pr = await post("/api/open", { path: p }); await openProject(pr, info); }
     catch (e: any) { toast(e.message, "err", 8000); }
   };
   const create = async () => {
-    try { const pr = await store.hub.post("/api/init", { path: path.value }); await openProject(pr, info); }
+    try { const pr = await post("/api/init", { path: path.value }); await openProject(pr, info); }
     catch (e: any) { toast(e.message, "err", 8000); }
   };
   return el("div", { class: "empty-view start", style: { gridRow: "1 / -1" } }, el("div", { style: { textAlign: "left", maxWidth: "640px" } },

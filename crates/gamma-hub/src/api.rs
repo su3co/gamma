@@ -1061,10 +1061,30 @@ async fn ws(
         .get("after")
         .and_then(|v| v.parse().ok())
         .unwrap_or(u64::MAX);
-    Ok(upgrade.on_upgrade(move |sock| ws_loop(sock, ps, after)))
+    Ok(upgrade.on_upgrade(move |sock| ws_loop(sock, hub, ps, after)))
 }
 
-async fn ws_loop(mut sock: WebSocket, ps: Arc<ProjectState>, after: u64) {
+/// Counts an open event stream for as long as it lives (see `Inner::clients`).
+struct Client(Hub);
+
+impl Client {
+    fn new(hub: Hub) -> Client {
+        hub.clients
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Client(hub)
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        self.0
+            .clients
+            .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+async fn ws_loop(mut sock: WebSocket, hub: Hub, ps: Arc<ProjectState>, after: u64) {
+    let _client = Client::new(hub);
     let mut rx = ps.log.subscribe();
     let backlog = if after == u64::MAX {
         vec![]

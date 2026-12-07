@@ -19,8 +19,10 @@
 !macroend
 
 !macro GAMMA_STOP_PROGRAMS
+  ; (the installer is a 32-bit program: its PowerShell cannot read the path of a 64-bit
+  ; process from Get-Process, but CIM gives it)
   !insertmacro GAMMA_SET_INSTDIR
-  nsExec::ExecToLog `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$exe = Join-Path $$env:GAMMA_INSTDIR 'gamma.exe'; Get-Process gamma -ErrorAction SilentlyContinue | Where-Object { $$_.Path -eq $$exe } | ForEach-Object { $$_.Kill(); [void]$$_.WaitForExit(10000) }; $$f = Join-Path $$env:GAMMA_INSTDIR 'hub.json'; if (Test-Path $$f) { $$h = Get-Content $$f -Raw | ConvertFrom-Json; if (-not (Get-Process -Id $$h.pid -ErrorAction SilentlyContinue)) { Remove-Item $$f } }"`
+  nsExec::ExecToLog `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$exe = Join-Path $$env:GAMMA_INSTDIR 'gamma.exe'; Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -eq $$exe } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue; Wait-Process -Id $$_.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }; $$f = Join-Path $$env:GAMMA_INSTDIR 'hub.json'; if (Test-Path $$f) { $$h = Get-Content $$f -Raw | ConvertFrom-Json; if (-not (Get-Process -Id $$h.pid -ErrorAction SilentlyContinue)) { Remove-Item $$f } }"`
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL

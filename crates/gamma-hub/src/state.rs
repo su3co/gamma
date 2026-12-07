@@ -23,6 +23,9 @@ pub struct Inner {
     pub agents: crate::agent::Agents,
     pub devices: Vec<gamma_sim::devices::DeviceInfo>,
     pub throughput: Mutex<HashMap<String, f64>>,
+    /// Event streams open now (a window or browser tab showing a project):
+    /// a hub that exits when idle is not idle while one is.
+    pub clients: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Clone)]
@@ -56,6 +59,7 @@ impl Hub {
             agents: crate::agent::Agents::default(),
             devices: gamma_sim::devices::local_devices(),
             throughput: Mutex::new(tp),
+            clients: std::sync::atomic::AtomicUsize::new(0),
         }))
     }
 
@@ -154,6 +158,7 @@ impl Hub {
             "cuda": cfg!(feature = "cuda"),
             "portable_gpu": cfg!(feature = "wgpu"),
             "jobs_active": self.jobs.active(),
+            "clients": self.clients.load(std::sync::atomic::Ordering::Relaxed),
             "platform": format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
             "recent": recent(),
         })
