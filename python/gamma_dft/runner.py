@@ -16,8 +16,8 @@ from ase.io import read, write
 from ase.units import Hartree
 from phonopy import Phonopy
 from phonopy.structure.atoms import PhonopyAtoms
-from scipy.constants import c, h, electron_volt
 
+from .optics import optical_result
 from .qelog import run_logged
 from .pseudos import digest, resolve
 
@@ -25,9 +25,6 @@ try:
     import tomllib
 except ImportError:
     import tomli as tomllib
-
-HC_EV_NM = h * c / electron_volt * 1e9
-
 
 def grid(value, name):
     if len(value) != 3 or any(type(i) is not int or i < 1 for i in value):
@@ -133,8 +130,12 @@ class Calculation:
         if container:
             exe = str(PurePosixPath(folder or "") / program)
         else:
-            if not folder and not self.prefix and not shutil.which(program):
-                folder = Path(sys.executable).parent
+            if not folder:
+                pw = shutil.which("pw.x")
+                if pw:
+                    folder = Path(pw).parent
+                elif not self.prefix:
+                    folder = Path(sys.executable).parent
             exe = str(Path(folder).resolve() / program) if folder else program
             if os.name == "nt" and shutil.which(exe + ".exe"):
                 exe += ".exe"
@@ -144,7 +145,7 @@ class Calculation:
         env.setdefault("OMP_NUM_THREADS", "1")
         run_logged([*self.prefix, exe], inp, log, env, self.s.get("max_log_mb", 200))
 
-    def pw(self, atoms, stage, calculation, mesh, prefix="gamma", **kwargs):
+    def pw(self, atoms, stage, calculation, mesh, prefix="gamma", koffset=(0, 0, 0), **kwargs):
         s = self.s
         system = dict(ecutwfc=s.get("ecutwfc_ry", 40), input_dft=s.get("functional", "PBE"), **kwargs)
         if "ecutrho_ry" in s:
@@ -174,11 +175,28 @@ class Calculation:
             pseudopotentials=self.names,
             input_data=data,
             kpts=mesh,
+            koffset=koffset,
         )
         self.invoke("pw.x", stage)
         # Subsequent bands and NSCF calculations reuse the same restart folder.
         xml = self.out / "scratch" / f"{prefix}.save" / "data-file-schema.xml"
         shutil.copy2(xml, self.out / f"{stage}.xml")
+
+    def dielectric_tensor(self, atoms, mesh, offset):
+        # NSCF/bands overwrite the restart data. ph.x needs ground-state
+        # wavefunctions on its integration mesh, with the SCF symmetries.
+        self.pw(atoms, "dfpt-scf", "scf", tuple(mesh), prefix="dielectric", koffset=offset)
+        (self.out / "dfpt.in").write_text(
+            "Clamped-ion dielectric response\n&inputph\n prefix='dielectric', outdir='./scratch', "
+            "tr2_ph=1.0d-14, epsil=.true., trans=.false.\n/\n0 0 0\n"
+        )
+        self.invoke("ph.x", "dfpt")
+        xml = self.out / "scratch/_ph0/dielectric.phsave/tensors.xml"
+        values = ET.parse(xml).findtext(".//DIELECTRIC_CONSTANT", "")
+        tensor = np.fromstring(values, sep=" ")
+        if tensor.size != 9 or not np.isfinite(tensor).all():
+            raise ValueError("ph.x returned an invalid clamped-ion dielectric tensor")
+        return tensor.reshape(3, 3)
 
     def phonons(self, atoms, mesh, segments, slab):
         sc = grid(self.s.get("supercell", [2, 2, 1 if slab else 2]), "supercell")
@@ -192,12 +210,13 @@ class Calculation:
         ph = Phonopy(unit, supercell_matrix=np.diag(sc), primitive_matrix=np.eye(3))
         ph.generate_displacements(distance=self.s.get("displacement_angstrom", 0.01))
         forces = []
+        force_mesh = tuple(np.maximum(1, np.ceil(mesh / sc).astype(int)))
         for i, cell in enumerate([ph.supercell, *ph.supercells_with_displacements]):
             displaced = Atoms(
                 symbols=cell.symbols, cell=cell.cell, scaled_positions=cell.scaled_positions, pbc=True
             )
             tag = f"force-{i}"
-            self.pw(displaced, tag, "scf", tuple(np.maximum(1, np.ceil(mesh / sc).astype(int))), prefix=tag)
+            self.pw(displaced, tag, "scf", force_mesh, prefix=tag, koffset=k_shift(self.s, slab))
             forces.append(read(self.out / f"{tag}.out", format="espresso-out").get_forces())
         ph.forces = np.array(forces[1:]) - forces[0]
         ph.produce_force_constants()
@@ -222,22 +241,34 @@ def curves(atoms, segments, values):
     return result
 
 
-def optical_result(folder):
-    real = np.loadtxt(folder / "epsr_gamma.dat", ndmin=2)
-    imag = np.loadtxt(folder / "epsi_gamma.dat", ndmin=2)
-    if real.shape != imag.shape or not np.array_equal(real[:, 0], imag[:, 0]):
-        raise ValueError("epsilon.x returned inconsistent frequency grids")
-    pos = real[:, 0] > 0
-    energy = real[pos, 0][::-1]
-    eps = (real[pos, 1:4] + 1j * imag[pos, 1:4])[::-1]
-    nk = np.sqrt(eps.mean(axis=1))
-    return dict(
-        wavelength_nm=(HC_EV_NM / energy).tolist(),
-        eps_real=eps.real.tolist(),
-        eps_imag=eps.imag.tolist(),
-        n=nk.real.tolist(),
-        k=nk.imag.tolist(),
-    )
+def k_shift(settings, slab, optics=False):
+    default = [1, 1, 0 if slab else 1] if optics else [0, 0, 0]
+    shift = settings.get("k_shift", default)
+    if not isinstance(shift, list) or len(shift) != 3 or any(
+        type(i) is not int or i not in (0, 1) for i in shift
+    ):
+        raise ValueError("k_shift requires three integers, each zero or one")
+    if slab and shift[2]:
+        raise ValueError("a slab k_shift requires zero along z")
+    return tuple(shift)
+
+
+def dfpt_skip_reason(xml, gap):
+    bands, ev, occ = eigenvalues(xml)
+    if bands.findtext("occupations_kind", "").strip() != "fixed":
+        return "the calculation uses smearing or other non-fixed occupations"
+    if gap.get("kind") == "metallic" or np.any((occ > 0.01) & (occ < 0.99)):
+        return "the sampled states are metallic"
+    filled = occ > 0.5
+    if filled.all() or not filled.any():
+        raise ValueError("optics needs occupied and empty bands to determine the gap")
+    spins = 2 if bands.findtext("lsda", "").strip() == "true" else 1
+    counts = filled.reshape(len(filled), spins, -1).sum(axis=2)
+    if np.any(counts != counts[0]):
+        return "the number of occupied bands varies across the mesh"
+    if ev[~filled].min() <= ev[filled].max():
+        return "the sampled valence and conduction bands overlap"
+    return None
 
 
 def run(file, out):
@@ -252,6 +283,8 @@ def run(file, out):
     mesh = grid(s.get("k_grid", [6, 6, 1 if slab else 6]), "k_grid")
     if slab and mesh[2] != 1:
         raise ValueError("a slab k_grid requires one point along z")
+    offset = k_shift(s, slab)
+    optics_offset = k_shift(s, slab, optics=True)
     if out.exists() and any(out.iterdir()):
         raise ValueError(f"run folder must be empty: {out}")
     out.mkdir(parents=True, exist_ok=True)
@@ -260,12 +293,12 @@ def run(file, out):
     (out / ".gitignore").write_text("pseudo/\nscratch/\n")
     calc = Calculation(out, s, pseudos)
     if cfg.get("relax", False):
-        calc.pw(atoms, "relax", "relax", tuple(mesh))
+        calc.pw(atoms, "relax", "relax", tuple(mesh), koffset=offset)
         text = (out / "relax.out").read_text(errors="replace")
         if "End of BFGS Geometry Optimization" not in text or "bfgs converged" not in text.lower():
             raise ValueError("ionic relaxation did not converge, see relax.out")
         atoms = read(out / "relax.out", format="espresso-out")
-    calc.pw(atoms, "scf", "scf", tuple(mesh))
+    calc.pw(atoms, "scf", "scf", tuple(mesh), koffset=offset)
     xml = out / "scf.xml"
     _, _, occ = eigenvalues(xml)
     spins = 2 if s.get("spin", False) else 1
@@ -284,6 +317,7 @@ def run(file, out):
         energy_ev=read(out / "scf.out", format="espresso-out").get_potential_energy(),
         space_group=spglib.get_spacegroup((atoms.cell.array, atoms.get_scaled_positions(), atoms.numbers)),
         k_grid=mesh.tolist(),
+        k_shift=list(offset),
         slab=slab,
         scissor_ev=shift,
         settings=s,
@@ -305,7 +339,10 @@ def run(file, out):
             meta["gap"]["scissor_corrected_ev"] = meta["gap"]["raw_ev"] + shift
         meta["bands"] = curves(atoms, segments, ev)
     if stages & {"dos", "optics"}:
-        calc.pw(atoms, "nscf", "nscf", tuple(mesh), nbnd=nbnd, nosym=True, noinv=True)
+        calc.pw(
+            atoms, "nscf", "nscf", tuple(mesh), nbnd=nbnd, nosym=True, noinv=True,
+            koffset=optics_offset if "optics" in stages else offset,
+        )
     if "dos" in stages:
         (out / "dos.in").write_text(
             "&DOS\n prefix='gamma', outdir='./scratch', fildos='dos.dat', "
@@ -323,11 +360,19 @@ def run(file, out):
             f"shift={shift}\n/\n"
         )
         calc.invoke("epsilon.x", "epsilon")
-        meta["optics"] = optical_result(out)
+        nscf = out / "nscf.xml"
+        skip = dfpt_skip_reason(nscf, meta.get("gap", {}))
+        tensor = None
+        if skip:
+            meta["notes"].append(f"DFPT skipped because {skip}. The independent-particle spectrum is unscaled.")
+        else:
+            tensor = calc.dielectric_tensor(atoms, mesh, optics_offset)
+        meta["optics"] = optical_result(out, nscf, tensor)
+        meta["optics"]["k_shift"] = list(optics_offset)
         wl = meta["optics"]["wavelength_nm"]
         if wl[0] <= 1550 <= wl[-1]:
             meta["nk_1550_nm"] = [float(np.interp(1550, wl, meta["optics"][k])) for k in ("n", "k")]
-        meta["notes"].append("Independent-particle optics. n and k use the mean diagonal permittivity.")
+        meta["notes"].append("n and k use the mean diagonal permittivity.")
     if "phonons" in stages:
         gamma, frequencies = calc.phonons(atoms, mesh, segments, slab)
         meta["gamma_thz"] = gamma
