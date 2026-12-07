@@ -186,7 +186,12 @@ table.data tr[data-click]:hover td { background: var(--ground-2); }
 .modal .row { display: grid; grid-template-columns: 140px 1fr; gap: 10px; align-items: center; margin: 8px 0; font-size: 13px; }
 .modal input, .modal select { background: var(--ground-2); border: 1px solid var(--rule); border-radius: var(--radius); padding: 5px 8px; font: 13px var(--mono); }
 
-/* Desktop fixtures shared with the compact layout. */
+canvas.fill[aria-label="Layout view"], canvas.fill[aria-label="3-D view"] { touch-action: none; }
+.touch-hint { display: none; }
+@media (pointer: coarse) {
+  .mouse-hint { display: none; }
+  .touch-hint { display: inline; }
+}
 .view-picker, .menu-toggle, .pane-bar { display: none; }
 .setup-view { position: absolute; inset: 0; }
 .setup-view .panel { right: 12px; top: 52px; width: 330px; max-height: calc(100% - 70px); overflow: auto; }

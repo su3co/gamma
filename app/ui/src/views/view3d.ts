@@ -1,6 +1,7 @@
 // 3-D view of the extruded layer stack (WebGL2, orbit camera).
 
 import { store, css, rgb } from "../lib/store";
+import { bindTouch, type Point } from "../lib/touch";
 import { el, fitCanvas } from "../lib/util";
 
 const VS = `#version 300 es
@@ -8,8 +9,8 @@ layout(location=0) in vec3 p; layout(location=1) in vec3 n;
 uniform mat4 mvp; uniform vec3 zs; out vec3 vn;
 void main(){ vn = n; gl_Position = mvp * vec4(p.xy, p.z * zs.x, 1.0); }`;
 const FS = `#version 300 es
-precision mediump float; in vec3 vn; uniform vec4 col; uniform vec3 light; out vec4 o;
-void main(){ float d = abs(dot(normalize(vn), light)); o = vec4(col.rgb * (0.38 + 0.62 * d), col.a); }`;
+precision mediump float; in vec3 vn; uniform vec4 col; uniform vec3 light; uniform bool picking; out vec4 o;
+void main(){ float d = abs(dot(normalize(vn), light)); o = picking ? col : vec4(col.rgb * (0.38 + 0.62 * d), col.a); }`;
 
 type M4 = Float32Array;
 function persp(fov: number, a: number, n: number, f: number): M4 { const t = 1 / Math.tan(fov / 2); return new Float32Array([t / a, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, (2 * f * n) / (n - f), 0]); }
@@ -28,8 +29,8 @@ export class View3D {
   canvas = el("canvas", { class: "fill", "aria-label": "3-D view", tabindex: "0" });
   gl: WebGL2RenderingContext;
   prog!: WebGLProgram;
-  meshes: { vao: WebGLVertexArrayObject; n: number; color: [number, number, number]; bufs: WebGLBuffer[] }[] = [];
-  cam = { az: -0.6, el: 0.75, dist: 40, tx: 0, ty: 0 };
+  meshes: { layer: any; vao: WebGLVertexArrayObject; n: number; color: [number, number, number]; bufs: WebGLBuffer[] }[] = [];
+  cam = { az: -0.6, el: 0.75, dist: 40, tx: 0, ty: 0, tz: 0 };
   zscale = 4;
   version = -1;
   center = [0, 0];
@@ -44,7 +45,8 @@ export class View3D {
     this.root.append(this.canvas, el("div", { class: "toolbar" }, el("span", { class: "title" }, "3-D"),
       el("button", { class: "link", onclick: () => this.reset() }, "Reset view"),
       el("label", {}, "z exaggeration", z, zl),
-      el("span", { class: "muted small" }, "drag to orbit · shift-drag to pan · scroll to zoom")));
+      el("span", { class: "mouse-hint muted small" }, "drag to orbit · shift-drag to pan · scroll to zoom"),
+      el("span", { class: "touch-hint muted small" }, "drag to pan · pinch to zoom")));
     this.gl = this.canvas.getContext("webgl2", { antialias: true })!;
     const g = this.gl;
     const sh = (t: number, s: string) => { const x = g.createShader(t)!; g.shaderSource(x, s); g.compileShader(x); return x; };
@@ -74,7 +76,7 @@ export class View3D {
     return new Float32Array(v);
   }
 
-  reset() { const b = store.layout?.bbox; if (!b) return; this.cam = { az: -0.6, el: 0.75, dist: 1.4 * Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1]), tx: 0, ty: 0 }; this.schedule(); }
+  reset() { const b = store.layout?.bbox; if (!b) return; this.cam = { az: -0.6, el: 0.75, dist: 1.4 * Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1]), tx: 0, ty: 0, tz: 0 }; this.schedule(); }
 
   async load(force = false) {
     if (!force && this.version === store.layoutVersion) return;
@@ -98,7 +100,7 @@ export class View3D {
       const b2 = g.createBuffer()!; g.bindBuffer(g.ARRAY_BUFFER, b2); g.bufferData(g.ARRAY_BUFFER, nrm, g.STATIC_DRAW); g.enableVertexAttribArray(1); g.vertexAttribPointer(1, 3, g.FLOAT, false, 0, 0);
       const b3 = g.createBuffer()!; g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, b3); g.bufferData(g.ELEMENT_ARRAY_BUFFER, idx, g.STATIC_DRAW);
       g.bindVertexArray(null);
-      this.meshes.push({ vao, n: ni, color: rgb(l.color), bufs: [b1, b2, b3] });
+      this.meshes.push({ layer: l, vao, n: ni, color: rgb(l.color), bufs: [b1, b2, b3] });
     }
     if (first) this.reset();
     this.schedule();
@@ -106,15 +108,28 @@ export class View3D {
 
   bind() {
     const c = this.canvas;
-    c.addEventListener("pointerdown", (e) => { c.setPointerCapture(e.pointerId); this.drag = { x: e.clientX, y: e.clientY, ...this.cam, pan: e.shiftKey || e.button === 1 }; });
+    bindTouch(c, (before, after, scale) => {
+      const { width, height } = c.getBoundingClientRect();
+      const cam = this.cam;
+      const units = 2 * cam.dist * Math.tan(0.35) / Math.min(width, height);
+      cam.dist /= scale;
+      // Translate along the camera's right and up axes, keeping the pinch midpoint anchored.
+      const right = ((before.x - width / 2) - (after.x - width / 2) / scale) * units;
+      const up = ((height / 2 - before.y) - (height / 2 - after.y) / scale) * units;
+      cam.tx -= right * Math.sin(cam.az) + up * Math.sin(cam.el) * Math.cos(cam.az);
+      cam.ty += right * Math.cos(cam.az) - up * Math.sin(cam.el) * Math.sin(cam.az);
+      cam.tz += up * Math.cos(cam.el);
+      this.schedule();
+    }, (point) => this.draw(point));
+    c.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch") return; c.setPointerCapture(e.pointerId); this.drag = { x: e.clientX, y: e.clientY, ...this.cam, pan: e.shiftKey || e.button === 1 }; });
     c.addEventListener("pointermove", (e) => {
-      if (!this.drag) return;
+      if (!this.drag || e.pointerType === "touch") return;
       const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
       if (this.drag.pan) { const k = this.cam.dist / 600; this.cam.tx = this.drag.tx - dx * k * Math.cos(this.cam.az) - dy * k * Math.sin(this.cam.az); this.cam.ty = this.drag.ty - dx * k * Math.sin(this.cam.az) + dy * k * Math.cos(this.cam.az); }
       else { this.cam.az = this.drag.az - dx * 0.008; this.cam.el = Math.max(0.05, Math.min(1.55, this.drag.el + dy * 0.008)); }
       this.schedule();
     });
-    c.addEventListener("pointerup", () => (this.drag = null));
+    c.addEventListener("pointerup", (e) => { if (e.pointerType !== "touch") this.drag = null; });
     c.addEventListener("wheel", (e) => { e.preventDefault(); this.cam.dist *= Math.exp(e.deltaY * 0.0015); this.schedule(); }, { passive: false });
     c.addEventListener("keydown", (e) => {
       if (e.key === "ArrowLeft") this.cam.az -= 0.1; else if (e.key === "ArrowRight") this.cam.az += 0.1;
@@ -126,23 +141,47 @@ export class View3D {
 
   schedule() { cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(() => this.draw()); }
 
-  draw() {
+  draw(tap?: Point) {
     const g = this.gl;
     const [w, h] = fitCanvas(this.canvas);
+    if (!w || !h) return;
     g.viewport(0, 0, this.canvas.width, this.canvas.height);
-    const bg = rgb(css("--ground"));
+    // A tap draws layer IDs into just the tapped pixel using the scene's depth test.
+    const px = tap ? Math.floor(tap.x * this.canvas.width / w) : 0;
+    const py = tap ? this.canvas.height - 1 - Math.floor(tap.y * this.canvas.height / h) : 0;
+    if (tap) { g.enable(g.SCISSOR_TEST); g.scissor(px, py, 1, 1); }
+    const bg = tap ? [0, 0, 0] : rgb(css("--ground"));
     g.clearColor(bg[0], bg[1], bg[2], 1); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
     g.enable(g.DEPTH_TEST);
     g.useProgram(this.prog);
-    const c = [this.center[0] + this.cam.tx, this.center[1] + this.cam.ty, 0];
-    const eye = [c[0] + this.cam.dist * Math.cos(this.cam.el) * Math.cos(this.cam.az), c[1] + this.cam.dist * Math.cos(this.cam.el) * Math.sin(this.cam.az), this.cam.dist * Math.sin(this.cam.el)];
-    const mvp = mul(persp(0.7, w / h, this.cam.dist * 0.01, this.cam.dist * 10), lookAt(eye, c, [0, 0, 1]));
+    const c = [this.center[0] + this.cam.tx, this.center[1] + this.cam.ty, this.cam.tz];
+    const eye = [c[0] + this.cam.dist * Math.cos(this.cam.el) * Math.cos(this.cam.az), c[1] + this.cam.dist * Math.cos(this.cam.el) * Math.sin(this.cam.az), c[2] + this.cam.dist * Math.sin(this.cam.el)];
+    const fov = 2 * Math.atan(Math.tan(0.35) * h / Math.min(w, h));
+    const mvp = mul(persp(fov, w / h, this.cam.dist * 0.01, this.cam.dist * 10), lookAt(eye, c, [0, 0, 1]));
     g.uniformMatrix4fv(g.getUniformLocation(this.prog, "mvp"), false, mvp);
     g.uniform3f(g.getUniformLocation(this.prog, "zs"), this.zscale, 0, 0);
     const l = norm([0.4, -0.5, 0.9]);
     g.uniform3f(g.getUniformLocation(this.prog, "light"), l[0], l[1], l[2]);
     const ucol = g.getUniformLocation(this.prog, "col");
-    for (const m of this.meshes) { g.uniform4f(ucol, m.color[0], m.color[1], m.color[2], 1); g.bindVertexArray(m.vao); g.drawElements(g.TRIANGLES, m.n, g.UNSIGNED_INT, 0); }
+    g.uniform1i(g.getUniformLocation(this.prog, "picking"), tap ? 1 : 0);
+    this.meshes.forEach((m, i) => {
+      const id = i + 1;
+      if (tap) g.uniform4f(ucol, (id & 255) / 255, ((id >> 8) & 255) / 255, (id >> 16) / 255, 1);
+      else g.uniform4f(ucol, ...m.color, 1);
+      g.bindVertexArray(m.vao);
+      g.drawElements(g.TRIANGLES, m.n, g.UNSIGNED_INT, 0);
+    });
+    if (tap) {
+      const pixel = new Uint8Array(4);
+      g.readPixels(px, py, 1, 1, g.RGBA, g.UNSIGNED_BYTE, pixel);
+      g.disable(g.SCISSOR_TEST);
+      g.bindVertexArray(null);
+      const id = pixel[0] + (pixel[1] << 8) + (pixel[2] << 16);
+      const layer = this.meshes[id - 1]?.layer;
+      if (layer) store.select({ reference: layer.reference, description: layer.name ?? layer.reference, bbox: layer.bbox, data: layer });
+      this.schedule();
+      return;
+    }
     const box = this.selectionBox();
     if (box) {
       const sel = rgb(css("--select"));
