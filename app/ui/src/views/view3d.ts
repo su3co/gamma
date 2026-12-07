@@ -31,6 +31,7 @@ export class View3D {
   prog!: WebGLProgram;
   meshes: { layer: any; vao: WebGLVertexArrayObject; n: number; color: [number, number, number]; bufs: WebGLBuffer[] }[] = [];
   cam = { az: -0.6, el: 0.75, dist: 40, tx: 0, ty: 0, tz: 0 };
+  private compact = matchMedia("(max-width: 1199px), (pointer: coarse) and (max-width: 1366px)");
   zscale = 4;
   version = -1;
   center = [0, 0];
@@ -111,7 +112,7 @@ export class View3D {
     bindTouch(c, (before, after, scale) => {
       const { width, height } = c.getBoundingClientRect();
       const cam = this.cam;
-      const units = 2 * cam.dist * Math.tan(0.35) / Math.min(width, height);
+      const units = 2 * cam.dist * Math.tan(this.fieldOfView(width, height) / 2) / height;
       cam.dist /= scale;
       // Translate along the camera's right and up axes, keeping the pinch midpoint anchored.
       const right = ((before.x - width / 2) - (after.x - width / 2) / scale) * units;
@@ -141,6 +142,11 @@ export class View3D {
 
   schedule() { cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(() => this.draw()); }
 
+  private fieldOfView(w: number, h: number) {
+    // Frame a portrait canvas by its width. Keep the desktop camera's vertical field of view.
+    return this.compact.matches && w < h ? 2 * Math.atan(Math.tan(0.35) * h / w) : 0.7;
+  }
+
   draw(tap?: Point) {
     const g = this.gl;
     const [w, h] = fitCanvas(this.canvas);
@@ -156,8 +162,7 @@ export class View3D {
     g.useProgram(this.prog);
     const c = [this.center[0] + this.cam.tx, this.center[1] + this.cam.ty, this.cam.tz];
     const eye = [c[0] + this.cam.dist * Math.cos(this.cam.el) * Math.cos(this.cam.az), c[1] + this.cam.dist * Math.cos(this.cam.el) * Math.sin(this.cam.az), c[2] + this.cam.dist * Math.sin(this.cam.el)];
-    const fov = 2 * Math.atan(Math.tan(0.35) * h / Math.min(w, h));
-    const mvp = mul(persp(fov, w / h, this.cam.dist * 0.01, this.cam.dist * 10), lookAt(eye, c, [0, 0, 1]));
+    const mvp = mul(persp(this.fieldOfView(w, h), w / h, this.cam.dist * 0.01, this.cam.dist * 10), lookAt(eye, c, [0, 0, 1]));
     g.uniformMatrix4fv(g.getUniformLocation(this.prog, "mvp"), false, mvp);
     g.uniform3f(g.getUniformLocation(this.prog, "zs"), this.zscale, 0, 0);
     const l = norm([0.4, -0.5, 0.9]);

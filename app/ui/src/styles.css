@@ -200,6 +200,8 @@ canvas.fill[aria-label="Layout view"], canvas.fill[aria-label="3-D view"] { touc
 .remote-fields { display: grid; grid-template-columns: 1fr 1.4fr; gap: 6px; margin-top: 8px; }
 
 @media (max-width: 1199px), (pointer: coarse) and (max-width: 1366px) {
+  [data-theme="dark"] { color-scheme: dark; }
+  [data-theme="light"] { color-scheme: light; }
   #app {
     position: fixed; inset: var(--visible-top, 0px) 0 auto;
     height: 100dvh; height: var(--visible-height, 100dvh);
@@ -209,12 +211,15 @@ canvas.fill[aria-label="Layout view"], canvas.fill[aria-label="3-D view"] { touc
   button, select, textarea, input:not([type="radio"], [type="checkbox"]),
   .tree .row, .toolbar label, table tr[data-click], .palette li, .setup-object { min-height: 40px; }
   input, select, textarea, img, video, .actions > * { max-width: 100%; min-width: 0; }
-  .modal label, table label { display: inline-flex; align-items: center; min-height: 40px; }
+  .modal label, table label, .cell-params label { display: inline-flex; align-items: center; min-height: 40px; }
   .actions { gap: 4px 14px; align-items: center; }
   .page, .inspector, .agent, .modal, .empty-view, .toolbar, .panel { overflow-wrap: anywhere; }
 
   header.top { position: relative; z-index: 5; gap: 12px; padding: 2px 14px; }
-  header.top .name { flex: 1; max-width: none; }
+  header.top .name { display: flex; align-items: center; flex: 1; min-width: 0; max-width: none; }
+  .project-name { overflow: hidden; text-overflow: ellipsis; }
+  header.top .name button { flex: none; }
+  header.top .name .imported { margin-left: 5px; }
   nav.tabs, header.top .spacer, footer.status { display: none; }
   .view-picker { display: block; width: 6.4em; padding: 0 6px; color: var(--ink); background: var(--ground-2); border: 1px solid var(--rule); border-radius: var(--radius); font-size: 14px; font-weight: 600; }
   .menu-toggle { display: block; min-width: 44px; }
@@ -236,6 +241,8 @@ canvas.fill[aria-label="Layout view"], canvas.fill[aria-label="3-D view"] { touc
   #app[data-pane="chat"] header.top { display: none; }
   #app[data-pane="chat"] aside.right { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
   #app[data-pane="chat"] .agent { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+  [data-keyboard] #app[data-pane="chat"]:has(textarea:focus) { grid-template-rows: minmax(0, 1fr); }
+  [data-keyboard] #app[data-pane="chat"]:has(textarea:focus) .pane-bar { display: none; }
   .agent .head { align-items: center; padding: 2px 14px; }
   .agent .head select { flex-shrink: 1; }
   .agent .log { min-height: 0; overscroll-behavior: contain; padding-top: 14px; }
@@ -258,6 +265,10 @@ canvas.fill[aria-label="Layout view"], canvas.fill[aria-label="3-D view"] { touc
   .figure .cap { max-width: calc(100% - 20px); flex-wrap: wrap; }
   .table-scroll { max-width: 100%; overflow-wrap: normal; }
   table.data th, table.data td { padding-right: 12px; }
+  table.data th, td:has(input[type="radio"]), td.mono { white-space: nowrap; }
+  .figure.tall:has(select) { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+  .figure.tall .cap { position: static; padding: 6px 10px; max-width: 100%; }
+  .figure.tall canvas { position: static; min-height: 0; }
   .toolbar { gap: 2px 14px; align-items: center; }
   .toolbar input[type="range"] { width: clamp(88px, 24vw, 160px); }
   .setup-view { display: flex; flex-direction: column; overflow-y: auto; }
@@ -281,6 +292,8 @@ canvas.fill[aria-label="Layout view"], canvas.fill[aria-label="3-D view"] { touc
   .toast { bottom: calc(52px + env(safe-area-inset-bottom)); max-width: calc(100% - 32px); overflow-wrap: anywhere; }
 }
 @media (max-width: 600px) {
+  .setup-view .toolbar label { order: 1; }
+  .start input[type="text"], .page input:is([type="text"], [type="search"]), .modal input:not([type="checkbox"]), .palette input { font-size: 16px !important; }
   .cell-detail, .remote-fields { grid-template-columns: minmax(0, 1fr); }
   .cell-params { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
   .figure.tall { height: 380px; }

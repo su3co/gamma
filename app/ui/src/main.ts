@@ -29,6 +29,7 @@ async function boot() {
   if (viewport) {
     const resize = () => {
       if (viewport.scale !== 1) return;
+      document.documentElement.toggleAttribute("data-keyboard", window.innerHeight - viewport.height > 80);
       const style = document.documentElement.style;
       style.setProperty("--visible-height", `${viewport.height}px`);
       style.setProperty("--visible-top", `${viewport.offsetTop}px`);
@@ -85,7 +86,7 @@ function fatal(title: string, text: string) {
 }
 
 function startScreen(info: any) {
-  const path = el("input", { type: "text", placeholder: navigator.userAgent.includes("Windows") ? "C:\\path\\to\\project" : "/path/to/project", style: { width: "min(460px, 80vw)", background: "var(--ground-2)", border: "1px solid var(--rule)", padding: "8px 10px", borderRadius: "3px", font: "13px var(--mono)" } }) as HTMLInputElement;
+  const path = el("input", { type: "text", "aria-label": "Project folder", placeholder: navigator.userAgent.includes("Windows") ? "C:\\path\\to\\project" : "/path/to/project", style: { width: "min(460px, 80vw)", background: "var(--ground-2)", border: "1px solid var(--rule)", padding: "8px 10px", borderRadius: "3px", font: "13px var(--mono)" } }) as HTMLInputElement;
   // The start page holds no event stream, so the desktop app's hub may have ended while it was
   // shown (it exits when idle): when it cannot be reached, ask the app for a hub again (it starts
   // one) and try once more.
@@ -143,7 +144,7 @@ async function openProject(project: any, hubInfo: any) {
   const closeMenu = () => menu.setAttribute("aria-expanded", "false");
   menu.onclick = () => menu.setAttribute("aria-expanded", String(menu.getAttribute("aria-expanded") !== "true"));
   const header = el("header", { class: "top" },
-    el("div", { class: "name", title: project.root }, el("button", { class: "link app", title: "Open another project", onclick: switchProject }, "gamma"), project.name, importedChip(project)),
+    el("div", { class: "name", title: project.root }, el("button", { class: "link app", title: "Open another project", onclick: switchProject }, "gamma"), el("span", { class: "project-name" }, project.name), importedChip(project)),
     nav, el("div", { class: "spacer" }), picker, menu,
     el("div", { class: "links", id: "project-actions", onclick: closeMenu },
       el("button", { class: "link opt", onclick: () => palette(), title: "Commands (⌘K / Ctrl-K)" }, "Commands"),
@@ -162,7 +163,9 @@ async function openProject(project: any, hubInfo: any) {
   type Pane = typeof panes[number][0];
   const bar = el("nav", { class: "pane-bar", "aria-label": "Workspace" });
   const showPane = (pane: Pane) => {
+    const enteringChat = pane === "chat" && app.dataset.pane !== pane;
     app.dataset.pane = pane;
+    if (enteringChat) agent.log.scrollTop = agent.log.scrollHeight;
     for (const button of bar.children) button.setAttribute("aria-pressed", String(button.getAttribute("data-pane") === pane));
     closeMenu();
   };
@@ -198,7 +201,8 @@ async function openProject(project: any, hubInfo: any) {
     if (t === "history") views.history.load();
     localStorage.setItem("gamma-tab", t);
   };
-  store.on("tab", (t) => { showPane("view"); show(t); });
+  store.on("open-view", () => showPane("view"));
+  store.on("tab", show);
   store.on("layout", () => { if (store.tab === "layout") show("layout"); });
   store.on("zoom-to", (b) => setTimeout(() => views.layout.zoomTo(b), 50));
   store.on("cursor", (t) => (cursor.textContent = t));

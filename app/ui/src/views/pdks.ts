@@ -24,7 +24,7 @@ export class PdksView {
       if (e.kind === "pdk.show") {
         this.module = e.data.pdk; this.cell = e.data.cell ?? ""; this.settings = e.data.settings ?? {};
         if (e.actor !== "person") toast(`The agent shows ${e.data.cell ? `${e.data.cell} of ` : ""}${e.data.pdk}`, "ok", 4000);
-        if (store.tab === "pdks") this.load(); else store.setTab("pdks");
+        if (store.tab === "pdks") this.load(); else store.setTab("pdks", e.actor === "person");
       } else if (e.kind === "pdk.built" && e.data.pdk === this.module) {
         const img = this.thumbs.get(e.data.cell);
         if (img && e.data.ok) this.thumb(img, e.data.cell);
@@ -137,12 +137,12 @@ export class PdksView {
     const form = el("div", { class: "cell-params" });
     for (const p of c.params) {
       const v = this.settings[p.name] ?? p.default;
-      const f = el("input", { class: "mono small", style: { ...input, width: "100%" }, "aria-label": p.name, title: p.type || "" }) as HTMLInputElement;
+      const f = el("input", { class: "mono small", style: { ...input, width: "100%" }, id: `cell-param-${fields.length}`, "aria-label": p.name, title: p.type || "" }) as HTMLInputElement;
       if (typeof p.default === "boolean") { f.type = "checkbox"; f.checked = !!v; f.style.width = "auto"; }
       else { f.type = "text"; f.value = v === null || v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v); f.placeholder = p.required ? "required" : p.default === null ? "default" : ""; }
       if (p.editable === false) f.disabled = true;
       fields.push([p, f]);
-      form.append(el("label", { class: "mono small muted" }, p.name), f);
+      form.append(el("label", { class: "mono small muted", for: f.id }, p.name), f);
     }
     const values = (): Record<string, any> => {
       const out: Record<string, any> = {};

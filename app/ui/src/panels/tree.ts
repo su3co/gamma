@@ -26,7 +26,7 @@ export class Tree {
       else store.select({ reference: ref, description: opts.desc ?? ref, data: opts.data, bbox: opts.bbox });
     };
     r.addEventListener("click", act);
-    r.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); act(); } });
+    r.addEventListener("keydown", (e) => { if (e.target === r && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); act(); } });
     return r;
   }
   render() {

@@ -54,7 +54,11 @@ class Store {
   async refreshRuns() { this.runs = await this.hub.get(this.p("/runs")); this.emit("runs"); }
   async refreshJobs() { this.jobs = (await this.hub.get("/api/jobs")).filter((j: any) => j.project === this.project); this.emit("jobs"); }
 
-  setTab(t: Tab) { this.tab = t; this.emit("tab", t); }
+  setTab(t: Tab, reveal = true) {
+    if (reveal) this.emit("open-view");
+    this.tab = t;
+    this.emit("tab", t);
+  }
   select(s: Selection | null, publish = true) {
     this.selection = s;
     this.emit("selection", s);

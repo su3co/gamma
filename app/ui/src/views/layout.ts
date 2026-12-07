@@ -102,7 +102,7 @@ export class LayoutView {
     if (!r.width || !r.height) return;
     const b = lay.bbox;
     this.view.cx = (b.min[0] + b.max[0]) / 2; this.view.cy = (b.min[1] + b.max[1]) / 2;
-    this.view.s = Math.min((r.width - 120) / Math.max(b.max[0] - b.min[0], 1e-3), Math.max(1, r.height - 140) / Math.max(b.max[1] - b.min[1], 1e-3));
+    this.view.s = Math.min(Math.max(1, r.width - 120) / Math.max(b.max[0] - b.min[0], 1e-3), Math.max(1, r.height - 140) / Math.max(b.max[1] - b.min[1], 1e-3));
     this.schedule();
   }
 

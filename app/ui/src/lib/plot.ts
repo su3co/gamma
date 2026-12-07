@@ -116,13 +116,17 @@ export class MapView {
   highlight: string | null = null;
   /** Pixels on the right covered by a panel; fit() centres in the rest. */
   insetRight = () => 0;
-  private pendingFit = 0;
+  private fitMargin: number | null = null;
   private drag: { x: number; y: number; cx: number; cy: number } | null = null;
   constructor(public canvas: HTMLCanvasElement) {
     const c = canvas;
-    new ResizeObserver(() => { if (this.pendingFit && c.getBoundingClientRect().width > 0) this.fit(this.pendingFit); else this.draw(); }).observe(c);
+    new ResizeObserver(() => {
+      if (this.fitMargin !== null) this.fit(this.fitMargin);
+      else this.draw();
+    }).observe(c);
     c.addEventListener("wheel", (e) => {
       e.preventDefault();
+      this.fitMargin = null;
       const [wx, wy] = this.toWorld(e.offsetX, e.offsetY);
       const k = Math.exp(-e.deltaY * 0.0015);
       this.view.s *= k;
@@ -135,6 +139,7 @@ export class MapView {
       const [wx, wy] = this.toWorld(e.offsetX, e.offsetY);
       this.onHover?.(wx, wy);
       if (!this.drag) return;
+      this.fitMargin = null;
       this.view.cx = this.drag.cx - (e.offsetX - this.drag.x) / this.view.s;
       this.view.cy = this.drag.cy + (e.offsetY - this.drag.y) / this.view.s;
       this.draw();
@@ -161,8 +166,8 @@ export class MapView {
   fit(margin = 60) {
     const r = this.canvas.getBoundingClientRect();
     // not laid out yet (hidden tab, first frame): fit when it gets a size
-    if (r.width < 10 || r.height < 10) { this.pendingFit = margin; return; }
-    this.pendingFit = 0;
+    this.fitMargin = margin;
+    if (r.width < 10 || r.height < 10) return;
     const [x0, y0, x1, y1] = this.extent;
     const avail = Math.max(r.width - this.insetRight(), r.width * 0.4);
     this.view.s = Math.min((avail - 2 * margin) / Math.max(x1 - x0, 1e-12), (r.height - 2 * margin) / Math.max(y1 - y0, 1e-12));
