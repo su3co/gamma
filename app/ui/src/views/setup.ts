@@ -9,7 +9,7 @@ import { paintMap } from "../lib/colormap";
 import { el, fmt, fmtBytes, fmtTime, toast, um } from "../lib/util";
 
 export class SetupView {
-  root = el("div", { style: { position: "absolute", inset: "0" } });
+  root = el("div", { class: "setup-view" });
   canvas = el("canvas", { class: "fill", "aria-label": "Simulation set-up view", tabindex: "0" });
   map = new MapView(this.canvas);
   summary: any = null;
@@ -17,12 +17,12 @@ export class SetupView {
   coord: number | null = null;
   preview = false;
   private version = "";
-  private side = el("div", { class: "panel", style: { right: "12px", top: "52px", width: "330px", maxHeight: "calc(100% - 70px)", overflow: "auto" } });
+  private side = el("div", { class: "panel" });
   private tools = el("div", { class: "toolbar" });
 
   constructor() {
     this.root.append(this.canvas, this.tools, this.side);
-    this.map.insetRight = 350;
+    this.map.insetRight = () => getComputedStyle(this.side).position === "static" ? 0 : 350;
     this.map.onPick = (x, y, ov) => {
       if (ov?.ref) {
         const o = this.summary.objects.find((q: any) => q.reference === ov.ref);
@@ -152,11 +152,11 @@ export class SetupView {
         el("dt", {}, "Memory"), el("dd", {}, fmtBytes(g.memory_bytes)),
         el("dt", {}, "Wavelengths"), el("dd", {}, wl),
         el("dt", {}, "Absorbing layers"), el("dd", {}, g.pml_layers.map((p: number[]) => `${p[0]}/${p[1]}`).join(" · "))),
-      el("h4", { style: { marginTop: "14px" } }, "Run on"), est,
+      el("h4", { style: { marginTop: "14px" } }, "Run on"), el("div", { class: "table-scroll" }, est),
       el("h4", { style: { marginTop: "14px" } }, "Media"),
       el("dl", { class: "kv" }, ...s.media.flatMap((m: any) => [el("dt", {}, m.name), el("dd", {}, `n ${fmt(m.index, 3)}${m.dispersive ? " · dispersive" : ""}${m.lossy ? " · lossy" : ""}`)])),
       el("h4", { style: { marginTop: "14px" } }, "Sources and monitors"),
-      ...objs.map((o: any) => el("div", { class: "small", style: { padding: "2px 0", cursor: "pointer", color: o.kind === "source" ? "var(--source)" : "var(--monitor)" }, onclick: () => store.select({ reference: o.reference, description: `${o.kind} ${o.name} (${o.type})`, data: o }) },
+      ...objs.map((o: any) => el("div", { class: "small setup-object", style: { padding: "2px 0", cursor: "pointer", color: o.kind === "source" ? "var(--source)" : "var(--monitor)" }, onclick: () => store.select({ reference: o.reference, description: `${o.kind} ${o.name} (${o.type})`, data: o }) },
         `${o.name}`, el("span", { class: "muted" }, ` ${o.type.replace("_", " ")}`))),
       el("p", { class: "muted small", style: { marginTop: "12px" } }, `${s.objects.length - objs.length} structures. Estimates use measured throughput where a device has run before.`),
     );

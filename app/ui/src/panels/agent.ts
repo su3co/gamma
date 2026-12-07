@@ -20,7 +20,7 @@ export class AgentPanel {
   private stderr: string[] = [];
   private seen = new Set<number>();
 
-  constructor() {
+  constructor(private openChat: () => void) {
     const form = el("form", {}, this.chips, this.input, el("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center" } }, this.status, el("button", { class: "link accent", type: "submit" }, "Send")));
     form.addEventListener("submit", (e) => { e.preventDefault(); this.send(); });
     this.input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.send(); } });
@@ -28,8 +28,13 @@ export class AgentPanel {
       el("button", { class: "link small", onclick: () => this.start(), title: "Start a new session" }, "New session"),
       el("button", { class: "link small", onclick: () => store.hub.post(store.p("/agent/stop")).catch(() => {}) }, "Stop")), this.log, form);
     store.on("event", (e) => this.onEvent(e));
-    store.on("ask", (s) => { this.addRef(s); this.input.focus(); });
+    store.on("ask", (s) => { this.addRef(s); this.focus(); });
     this.provider.addEventListener("change", () => localStorage.setItem("gamma-agent", this.provider.value));
+  }
+
+  focus() {
+    this.openChat();
+    this.input.focus();
   }
 
   async init() {

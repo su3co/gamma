@@ -24,6 +24,19 @@ const TABS: [Tab, string][] = [["layout", "Layout"], ["3d", "3-D"], ["setup", "S
 
 async function boot() {
   document.documentElement.dataset.theme = store.theme;
+  // Mobile keyboards can shrink and scroll the visual viewport independently of the page.
+  const viewport = window.visualViewport;
+  if (viewport) {
+    const resize = () => {
+      if (viewport.scale !== 1) return;
+      const style = document.documentElement.style;
+      style.setProperty("--visible-height", `${viewport.height}px`);
+      style.setProperty("--visible-top", `${viewport.offsetTop}px`);
+    };
+    resize();
+    viewport.addEventListener("resize", resize);
+    viewport.addEventListener("scroll", resize);
+  }
   const app = document.getElementById("app")!;
   let addr;
   try { addr = await findHub(); } catch (e: any) { app.replaceChildren(fatal("gamma cannot reach its hub", e.message)); return; }
@@ -123,25 +136,53 @@ async function openProject(project: any, hubInfo: any) {
   });
   const themeBtn = el("button", { class: "link opt", onclick: () => store.setTheme(store.theme === "dark" ? "light" : "dark") }, store.theme === "dark" ? "Light" : "Dark");
   store.on("theme", () => (themeBtn.textContent = store.theme === "dark" ? "Light" : "Dark"));
+  const picker = el("select", { class: "view-picker", "aria-label": "Project view" },
+    ...TABS.map(([t, label]) => el("option", { value: t }, label)));
+  picker.onchange = () => store.setTab(picker.value as Tab);
+  const menu = el("button", { class: "link menu-toggle", "aria-expanded": "false", "aria-controls": "project-actions" }, "Menu");
+  const closeMenu = () => menu.setAttribute("aria-expanded", "false");
+  menu.onclick = () => menu.setAttribute("aria-expanded", String(menu.getAttribute("aria-expanded") !== "true"));
   const header = el("header", { class: "top" },
     el("div", { class: "name", title: project.root }, el("button", { class: "link app", title: "Open another project", onclick: switchProject }, "gamma"), project.name, importedChip(project)),
-    nav, el("div", { class: "spacer" }),
-    el("div", { class: "links" },
+    nav, el("div", { class: "spacer" }), picker, menu,
+    el("div", { class: "links", id: "project-actions", onclick: closeMenu },
       el("button", { class: "link opt", onclick: () => palette(), title: "Commands (⌘K / Ctrl-K)" }, "Commands"),
       el("button", { class: "link", onclick: runChecks }, "Check"),
       themeBtn,
       el("button", { class: "link", onclick: () => openSettings(hubInfo) }, "Settings")));
-  const tree = new Tree();
+  document.addEventListener("pointerdown", (e) => { if (!header.contains(e.target as Node)) closeMenu(); });
+  header.addEventListener("focusout", (e) => { if (!header.contains(e.relatedTarget as Node)) closeMenu(); });
+  header.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && menu.getAttribute("aria-expanded") === "true") {
+      closeMenu(); menu.focus(); e.stopPropagation();
+    }
+  });
+
+  const panes = [["objects", "Objects"], ["view", "View"], ["inspector", "Inspector"], ["chat", "Chat"]] as const;
+  type Pane = typeof panes[number][0];
+  const bar = el("nav", { class: "pane-bar", "aria-label": "Workspace" });
+  const showPane = (pane: Pane) => {
+    app.dataset.pane = pane;
+    for (const button of bar.children) button.setAttribute("aria-pressed", String(button.getAttribute("data-pane") === pane));
+    closeMenu();
+  };
+  for (const [pane, label] of panes) {
+    bar.append(el("button", { class: "link", "data-pane": pane, onclick: () => showPane(pane) }, label));
+  }
+  const tree = new Tree(() => showPane("inspector"));
   const inspector = new Inspector();
-  const agent = new AgentPanel();
+  const agent = new AgentPanel(() => showPane("chat"));
+  store.on("focus-agent", () => agent.focus());
   const view = el("section", { class: "view", "aria-label": "Viewer" });
   const status = el("footer", { class: "status" });
   const conn = el("span", {}, "●"), cursor = el("span", {}), msg = el("span", { class: "grow" }), job = el("span", {});
   status.append(conn, msg, job, cursor, el("span", {}, `gamma ${hubInfo.version}`));
-  app.replaceChildren(header, el("main", { class: "work" }, el("aside", { class: "left" }, tree.root), view, el("aside", { class: "right" }, inspector.root, agent.root)), status);
+  app.replaceChildren(header, el("main", { class: "work" }, el("aside", { class: "left" }, tree.root), view, el("aside", { class: "right" }, inspector.root, agent.root)), status, bar);
+  showPane("view");
 
   const views = { layout: new LayoutView(), "3d": new View3D(), setup: new SetupView(), run: new RunView(), results: new ResultsView(), circuit: new CircuitView(), studies: new StudiesView(), films: new FilmsView(), pdks: new PdksView(), history: new HistoryView() };
   const show = (t: Tab) => {
+    picker.value = t;
     tabs.forEach((a) => a.setAttribute("aria-selected", String(a.dataset.tab === t)));
     const v = (views as any)[t];
     view.replaceChildren(v.root);
@@ -157,7 +198,7 @@ async function openProject(project: any, hubInfo: any) {
     if (t === "history") views.history.load();
     localStorage.setItem("gamma-tab", t);
   };
-  store.on("tab", show);
+  store.on("tab", (t) => { showPane("view"); show(t); });
   store.on("layout", () => { if (store.tab === "layout") show("layout"); });
   store.on("zoom-to", (b) => setTimeout(() => views.layout.zoomTo(b), 50));
   store.on("cursor", (t) => (cursor.textContent = t));
@@ -183,7 +224,7 @@ async function openProject(project: any, hubInfo: any) {
     // 1 to 9, then 0 for the tenth view
     if (/^[0-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey && TABS[(Number(e.key) + 9) % 10]) store.setTab(TABS[(Number(e.key) + 9) % 10][0]);
     else if (e.key === "Escape") store.select(null);
-    else if (e.key === "/") { e.preventDefault(); agent.input.focus(); }
+    else if (e.key === "/") { e.preventDefault(); agent.focus(); }
   });
   markHealthy();
   startupUpdateCheck();
@@ -208,7 +249,7 @@ function palette() {
     ["Run checks", "", runChecks],
     ["Create checkpoint", "", () => store.hub.post(store.p("/checkpoints"), { message: "Checkpoint" }).then(() => toast("Checkpoint created", "ok", 2500))],
     ["Toggle theme", "", () => store.setTheme(store.theme === "dark" ? "light" : "dark")],
-    ["Ask the agent", "/", () => (document.querySelector(".agent textarea") as HTMLElement)?.focus()],
+    ["Ask the agent", "/", () => store.emit("focus-agent")],
     ["Clear selection", "Esc", () => store.select(null)],
     ["Settings", "", () => openSettings(null)],
     ["Open another project", "", switchProject],

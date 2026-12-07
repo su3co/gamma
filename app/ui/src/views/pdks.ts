@@ -5,7 +5,7 @@
 
 import { store } from "../lib/store";
 import { enc } from "../lib/api";
-import { el, fmt, toast } from "../lib/util";
+import { dataTable, el, fmt, toast } from "../lib/util";
 
 const input = { background: "var(--ground-2)", border: "1px solid var(--rule)", borderRadius: "3px", padding: "2px 6px" };
 
@@ -134,7 +134,7 @@ export class PdksView {
     const pic = el("img", { alt: `${c.name} of ${m}`, style: { width: "100%", maxWidth: "900px", aspectRatio: "16 / 10", objectFit: "contain", border: "1px solid var(--rule)", borderRadius: "3px", display: "block", background: "var(--ground-2)" } }) as HTMLImageElement;
     const facts = el("div", { class: "mono small" });
     const fields: [any, HTMLInputElement][] = [];
-    const form = el("div", { style: { display: "grid", gridTemplateColumns: "max-content 1fr", gap: "6px 12px", alignItems: "center", maxWidth: "560px" } });
+    const form = el("div", { class: "cell-params" });
     for (const p of c.params) {
       const v = this.settings[p.name] ?? p.default;
       const f = el("input", { class: "mono small", style: { ...input, width: "100%" }, "aria-label": p.name, title: p.type || "" }) as HTMLInputElement;
@@ -167,7 +167,7 @@ export class PdksView {
         const b = v.bbox;
         facts.replaceChildren(
           el("div", {}, `${fmt(b[2] - b[0], 4)} × ${fmt(b[3] - b[1], 4)} µm (ports in µm) · layers ${v.layers.map((l: number[]) => l.join("/")).join(", ") || "none"} · built in ${fmt(v.seconds * 1000, 3)} ms`),
-          v.ports.length ? el("table", { class: "data", style: { marginTop: "6px" } },
+          v.ports.length ? dataTable(
             el("tr", {}, ...["port", "x", "y", "width", "facing", "type"].map((h) => el("th", {}, h))),
             ...v.ports.map((p: any) => el("tr", {}, el("td", {}, p.name), el("td", {}, fmt(p.x, 4)), el("td", {}, fmt(p.y, 4)), el("td", {}, fmt(p.width, 3)), el("td", {}, `${fmt(p.orientation, 3)}°`), el("td", {}, p.type || "")))) : el("div", { class: "muted" }, "no ports"));
         pic.src = store.hub.imageUrl(store.p(`/pdks/${enc(m)}/cells/${enc(c.name)}/render?${q}width=1200&height=750&theme=${store.theme}`));
@@ -187,7 +187,7 @@ export class PdksView {
     box.replaceChildren(el("div", { style: { border: "1px solid var(--rule)", borderRadius: "3px", padding: "14px 16px", margin: "14px 0" } },
       el("div", { class: "actions", style: { alignItems: "baseline", marginTop: "0" } }, el("strong", { style: { fontSize: "16px" } }, c.name), el("span", { class: "muted serif", style: { flex: "1" } }, c.doc),
         el("button", { class: "link", onclick: () => { this.cell = ""; box.replaceChildren(); } }, "Close")),
-      el("div", { style: { display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(240px, 2fr)", gap: "18px", marginTop: "10px" } },
+      el("div", { class: "cell-detail" },
         el("div", {}, pic, facts),
         el("div", {}, form, el("div", { class: "actions", style: { alignItems: "center" } }, el("button", { class: "link accent", onclick: draw }, "Draw"), ask),
           el("div", { class: "actions", style: { alignItems: "center" } }, el("span", { class: "muted small" }, "as"), name, place)))));

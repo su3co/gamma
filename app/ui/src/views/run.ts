@@ -4,7 +4,7 @@ import { store } from "../lib/store";
 import { b64f32 } from "../lib/api";
 import { MapView, Plot, canvasFromImageData } from "../lib/plot";
 import { paintMap } from "../lib/colormap";
-import { el, fmt, fmtBytes, fmtTime, toast } from "../lib/util";
+import { dataTable, el, fmt, fmtBytes, fmtTime, toast } from "../lib/util";
 
 export class RunView {
   root = el("div", { class: "page" });
@@ -70,7 +70,7 @@ export class RunView {
       el("td", {}, el("span", { class: `pill ${j.status}` }, j.status)),
       el("td", { class: "num" }, j.progress ? `${j.progress.step}/${j.progress.steps}` : "–"),
       el("td", { class: "num muted" }, (j.created || "").replace("T", " ").slice(0, 19))));
-    this.list.replaceChildren(rows.length ? el("table", { class: "data" }, el("tr", {}, el("th", {}, "Simulation"), el("th", {}, "Where"), el("th", {}, "Status"), el("th", {}, "Steps"), el("th", {}, "Queued (UTC)")), ...rows)
+    this.list.replaceChildren(rows.length ? dataTable(el("tr", {}, el("th", {}, "Simulation"), el("th", {}, "Where"), el("th", {}, "Status"), el("th", {}, "Steps"), el("th", {}, "Queued (UTC)")), ...rows)
       : el("p", { class: "serif muted" }, "No jobs yet. Start one from the Set-up view or ask the agent."));
     this.renderHead();
     if (this.job && !this.slices.has(this.job)) {

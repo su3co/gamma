@@ -4,7 +4,7 @@ import { store } from "../lib/store";
 import { b64f32, enc } from "../lib/api";
 import { MapView, Plot, canvasFromImageData } from "../lib/plot";
 import { paintMap } from "../lib/colormap";
-import { el, fmt, fmtTime, toast } from "../lib/util";
+import { dataTable, el, fmt, fmtTime, toast } from "../lib/util";
 
 export class ResultsView {
   root = el("div", { class: "page" });
@@ -31,7 +31,7 @@ export class ResultsView {
       el("td", {}, el("span", { class: `pill ${r.run.status}` }, r.run.status || "?")),
       el("td", { class: "num" }, r.run.stats ? fmtTime(r.run.stats.seconds) : "–"),
       el("td", { class: "num" }, r.run.stats?.mcells_per_s ? `${fmt(r.run.stats.mcells_per_s / 1000, 2)} Gc/s` : "–")));
-    this.runsBox.replaceChildren(rows.length ? el("table", { class: "data" }, el("tr", {}, el("th", {}, "Simulation"), el("th", {}, "Run"), el("th", {}, "Where"), el("th", {}, "Status"), el("th", {}, "Wall time"), el("th", {}, "Rate")), ...rows)
+    this.runsBox.replaceChildren(rows.length ? dataTable(el("tr", {}, el("th", {}, "Simulation"), el("th", {}, "Run"), el("th", {}, "Where"), el("th", {}, "Status"), el("th", {}, "Wall time"), el("th", {}, "Rate")), ...rows)
       : el("p", { class: "serif muted" }, "No runs yet."));
   }
 
@@ -59,7 +59,7 @@ export class ResultsView {
       addPlot("S-parameters (dB)", { x, series: sp.entries.map((e: any) => ({ name: e.name, y: e.db })), xlabel: "wavelength (nm)", ylabel: "" });
       const mid = Math.floor(x.length / 2);
       grid.append(el("div", { class: "figure", style: { height: "auto", padding: "30px 14px 12px" } }, el("div", { class: "cap" }, `At ${fmt(x[mid], 1)} nm`),
-        el("table", { class: "data" }, el("tr", {}, el("th", {}, "Entry"), el("th", {}, "|S|²"), el("th", {}, "dB"), el("th", {}, "phase (rad)")),
+        dataTable(el("tr", {}, el("th", {}, "Entry"), el("th", {}, "|S|²"), el("th", {}, "dB"), el("th", {}, "phase (rad)")),
           ...sp.entries.map((e: any) => el("tr", {}, el("td", { class: "mono" }, e.name), el("td", { class: "num" }, fmt(e.abs2[mid], 4)), el("td", { class: "num" }, fmt(e.db[mid], 2)), el("td", { class: "num" }, fmt(e.phase[mid], 3))))),
         el("p", { class: "muted small serif" }, sp.note),
         el("div", { class: "actions" }, el("span", { class: "muted small" }, "Export"),

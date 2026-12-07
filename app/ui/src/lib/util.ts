@@ -12,6 +12,10 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<
   return e;
 }
 
+export function dataTable(...rows: (HTMLTableRowElement | null)[]) {
+  return el("div", { class: "table-scroll" }, el("table", { class: "data" }, ...rows));
+}
+
 export function fmt(x: number | null | undefined, digits = 3): string {
   if (x === null || x === undefined || !isFinite(x)) return "–";
   const a = Math.abs(x);

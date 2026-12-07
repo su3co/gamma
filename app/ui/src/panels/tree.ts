@@ -7,7 +7,7 @@ import { el, fmt } from "../lib/util";
 export class Tree {
   root = el("nav", { class: "tree", "aria-label": "Project" });
   private setup: any = null;
-  constructor() {
+  constructor(private inspect: () => void) {
     for (const t of ["layout", "sims", "runs", "selection", "hidden", "info"]) store.on(t, () => this.render());
     store.on("sims", () => this.loadSetup());
     store.on("sim-selected", () => this.loadSetup());
@@ -20,7 +20,11 @@ export class Tree {
     const sel = store.selection?.reference === ref;
     const r = el("div", { class: `row${opts.indent ? " indent" : ""}${opts.off ? " off" : ""}`, role: "treeitem", tabindex: "0", "aria-selected": sel ? "true" : "false", title: ref },
       opts.swatch ? el("span", { class: "swatch", style: { background: opts.swatch } }) : null, label, opts.extra ?? null, opts.meta ? el("span", { class: "meta" }, opts.meta) : null);
-    const act = () => { if (opts.onclick) opts.onclick(); else store.select({ reference: ref, description: opts.desc ?? ref, data: opts.data, bbox: opts.bbox }); };
+    const act = () => {
+      this.inspect();
+      if (opts.onclick) opts.onclick();
+      else store.select({ reference: ref, description: opts.desc ?? ref, data: opts.data, bbox: opts.bbox });
+    };
     r.addEventListener("click", act);
     r.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); act(); } });
     return r;

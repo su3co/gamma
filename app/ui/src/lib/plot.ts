@@ -115,7 +115,7 @@ export class MapView {
   onHover: ((x: number, y: number) => void) | null = null;
   highlight: string | null = null;
   /** Pixels on the right covered by a panel; fit() centres in the rest. */
-  insetRight = 0;
+  insetRight = () => 0;
   private pendingFit = 0;
   private drag: { x: number; y: number; cx: number; cy: number } | null = null;
   constructor(public canvas: HTMLCanvasElement) {
@@ -164,7 +164,7 @@ export class MapView {
     if (r.width < 10 || r.height < 10) { this.pendingFit = margin; return; }
     this.pendingFit = 0;
     const [x0, y0, x1, y1] = this.extent;
-    const avail = Math.max(r.width - this.insetRight, r.width * 0.4);
+    const avail = Math.max(r.width - this.insetRight(), r.width * 0.4);
     this.view.s = Math.min((avail - 2 * margin) / Math.max(x1 - x0, 1e-12), (r.height - 2 * margin) / Math.max(y1 - y0, 1e-12));
     // centre in the uncovered part
     this.view.cx = (x0 + x1) / 2 + (r.width - avail) / 2 / this.view.s; this.view.cy = (y0 + y1) / 2;
