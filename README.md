@@ -50,7 +50,7 @@ you use, and every view follows its edits as it makes them.
   or several), and GPU servers over SSH — design on a laptop, simulate on an
   RTX PRO 6000 or a GB10, with progress and field slices streamed back.
   Device, memory and time estimates before every run.
-- **Built for agents**: an MCP server with 51 tools (inspect layout and
+- **Built for agents**: an MCP server with 54 tools (inspect layout and
   stack, pick a PDK and its cells and show them to you, place and route
   gdsfactory components, set up and run simulations, circuits and studies,
   read results, design-rule and consistency checks, render any view as an
@@ -120,24 +120,24 @@ AppImage, `.deb`, `.rpm`) or `packaging/linux/build.sh` (Linux packages in a
 Docker container). How releases are made and signed:
 [docs/release.md](docs/release.md).
 
-## Quick start
+## Start from an example
+
+Choose a card under **Examples** on the start page. Each opens an editable
+project with its layout, inputs, notes and first checkpoint. Try the MMI
+splitter for 3-D optical fields, the MEMS gyroscope for mechanical motion
+and read-out, the silicon film for ab initio materials, the three-rail photon
+walk for quantum interference, or the heater-trimmed tap for a PDK circuit
+with electronics.
 
 ```bash
-git clone https://github.com/su3co/gamma && cd gamma        # if you have not already
-python3 -m venv .venv && .venv/bin/pip install gdsfactory lightsim ./python
-cargo build --release -p gamma-cli
-cd examples/mmi-splitter
-sed -i.bak 's|interpreter = "python3"|interpreter = "../../.venv/bin/python"|' gamma.toml
-../../target/release/gamma build                 # GDS, ports and the lightsim spec from the scripts
-../../target/release/gamma setup through --preview
-../../target/release/gamma run through --preview --device cpu
-../../target/release/gamma results through --what sparams
+gamma examples
+gamma examples open mmi-splitter
 ```
 
-On an Apple M1 Pro the preview (1.7 M cells) takes about 50 s and gives
-|S₂₁|² = |S₃₁|² = −3.13 dB at 1550 nm. Open the same folder in the desktop
-app (or `gamma open` for a browser address) to see it. The full walk-through,
-including the lightsim examples: [docs/quickstart.md](docs/quickstart.md).
+In the copy, run `gamma run through --preview --device cpu` or use **Set-up**.
+The preview takes about a minute on a laptop. Every example opens before
+you install optional engines. Its Notes give the commands, expected run
+times and results. [Quick start](docs/quickstart.md)
 
 ## Start from any GDS file
 

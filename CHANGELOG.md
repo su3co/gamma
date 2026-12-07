@@ -5,6 +5,12 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+- Five bundled example cards open editable, checkpointed project copies.
+  The new three-rail photon walk explores two-photon interference and
+  the heater-trimmed PDK tap pairs an optical simulation with a driver
+  sweep. The CLI (`gamma examples`) and MCP (`examples_list`, `example_open`)
+  share the start page's catalog.
+
 - DFT studies run Quantum ESPRESSO and phonopy on crystals and slabs.
   Studies displays electronic bands, gaps, DOS, optical constants, phonon
   bands and Γ frequencies. The hub, CLI, MCP and Studies view can fit an

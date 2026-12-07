@@ -3,29 +3,26 @@
 This walk-through opens the MMI example, looks at it, runs it on the CPU and
 reads the S-parameters. It takes about five minutes on a laptop.
 
-## 1. Python for the project's scripts
+## 1. Open an example
 
-gamma projects describe layouts with gdsfactory and simulations with
-lightsim's Python package; gamma runs those scripts to produce the files its
-viewers read.
+On the start page choose **MMI splitter** under **Examples**. Gamma creates
+a fresh folder in your projects directory, opens it with automatic builds
+enabled and records the starting point in History. Opening the card a
+second time gives you another independent copy.
 
-```bash
-python3 -m venv ~/.venvs/gamma
-~/.venvs/gamma/bin/pip install gdsfactory lightsim ./python   # from the gamma checkout
-```
-
-In `examples/mmi-splitter/gamma.toml`, point `[python] interpreter` at it
-(`~/.venvs/gamma/bin/python`, or a path relative to the project).
-
-## 2. Open the project
-
-Start gamma and open `examples/mmi-splitter`, or from a terminal:
+From a terminal you can start the same project with:
 
 ```bash
-cd examples/mmi-splitter
-gamma build          # runs layout/mmi.py and sims/through.py (full and preview variants)
-gamma open           # prints the browser address of the same views
+gamma examples
+gamma examples open mmi-splitter
 ```
+
+Use the project folder printed by the second command as your working
+directory for the remaining commands. The splitter includes both simulation
+grids and their port profiles. You can run it immediately using gamma's
+built-in lightsim engine.
+
+## 2. Inspect the design
 
 - **Layout**: the splitter, its three ports, a scale bar. Scroll to zoom,
   drag to pan, `M` to measure, click a polygon or port to select it.
@@ -35,8 +32,11 @@ gamma open           # prints the browser address of the same views
   region and, when zoomed in, the mesh lines. The side panel gives cells,
   steps, memory and a time estimate for every device.
 
-Edit `layout/mmi.py` (say `LENGTH_MMI = 6.0`) and save: gamma rebuilds and
-every view updates.
+To regenerate the design, install gdsfactory 9, lightsim and gamma-pic in
+a Python environment (gamma-pic is in the source checkout's `python/`
+directory). Set `[python] interpreter` in the copy's `gamma.toml` to that
+interpreter. Change `LENGTH_MMI` in `layout/mmi.py` to 6.0 and save to
+watch the layout rebuild.
 
 ## 3. Run
 
@@ -55,7 +55,7 @@ The Results view (or `gamma results through --what sparams`) shows
 |S|² in dB over 1.50–1.60 µm, the values at 1550 nm, and |E|² in the core
 plane. On an Apple M1 Pro the preview (1.7 M cells) took 49 s and gave
 |S₂₁|² = |S₃₁|² = −3.13 dB, reflection −29.7 dB. The full mesh (4.6 M cells)
-is a GPU job. On the GPU of the machine gamma runs on (the set-up view lists
+took about 2½ minutes in an eight-core CPU check. On the GPU of the machine gamma runs on (the set-up view lists
 it under "Run on") it takes 15 s on an integrated Radeon 8065S through
 Vulkan and 31 s on an M4 Pro through Metal; on a GPU server, 17 s of solver
 time on one GB10 ([remote.md](remote.md)).

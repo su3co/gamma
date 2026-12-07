@@ -8,7 +8,7 @@ two output S-parameters and inspect the field in the core plane.
 
 At 1550 nm a laptop preview gave −3.13 dB in each arm, close to an equal
 power split. Allow about a minute for the preview (50 s on an M1 Pro)
-and several minutes for the full 3-D grid. Setup shows the estimate for
+and several minutes for the full 3-D grid. A CPU check took 37 s and 155 s, respectively. Setup shows the estimate for
 the selected device.
 
 Gamma includes the lightsim FDTD engine, the GDS, the port profiles and
