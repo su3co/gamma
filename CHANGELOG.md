@@ -5,6 +5,14 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+- The app asks, the first time it opens, how gamma should update: install
+  updates automatically, tell you when there is one, or not check. With
+  automatic installs a new version installs in the background (on Windows,
+  as gamma opens) and starts the next time gamma opens; gamma checks at
+  start-up and every six hours. Settings has the same choices, and
+  `gamma-app --auto-update` does it from a timer when automatic installs are
+  on. A version installed in the background stays on probation until it has
+  started itself.
 - The hub can serve gamma to your other devices behind your own reverse
   proxy and login: `gamma hub --public-host NAME` answers that host name
   (and refuses requests from other sites' pages), `--token-file` keeps the

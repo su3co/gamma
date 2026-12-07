@@ -38,6 +38,13 @@ pub struct Updates {
     /// Check for updates automatically (the only network traffic gamma starts by itself).
     #[serde(default = "yes")]
     pub check: bool,
+    /// Install the updates found without asking: the new version starts the
+    /// next time gamma opens (on Windows, when gamma opens).
+    #[serde(default)]
+    pub install: bool,
+    /// Whether the person has chosen how gamma updates (the app asks once).
+    #[serde(default)]
+    pub asked: bool,
 }
 
 impl Default for Updates {
@@ -45,6 +52,8 @@ impl Default for Updates {
         Updates {
             channel: stable(),
             check: true,
+            install: false,
+            asked: false,
         }
     }
 }

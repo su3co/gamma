@@ -17,13 +17,24 @@ itself; the program is also on your PATH for the terminal and for agents.
    sudo ln -sf /Applications/gamma.app/Contents/MacOS/gamma /usr/local/bin/gamma
    ```
 
-**Updates** are automatic: at start-up gamma checks its update feed (Settings
-→ Updates: channel stable or beta, automatic check on or off, Check now).
-Every update is an archive signed with SU3 Labs' update key; gamma refuses
+**Updates**: the first time gamma opens it asks how it should update:
+install updates automatically (a new version installs in the background and
+starts the next time you open gamma), tell you when there is one, or not
+check at all. It checks at start-up and every six hours. Settings → Updates
+changes the choice: channel stable or beta, check automatically, install
+automatically, Check now. Every update is an archive signed with SU3 Labs' update key; gamma refuses
 one whose signature does not verify. Before installing, gamma keeps a copy of
 the current version; a new version that fails to start twice in a row is
 replaced by the kept one at the next launch, and Settings offers "Go back to
 <version>" by hand.
+
+On a Mac that serves gamma to other devices
+([README](../README.md#gamma-on-your-other-devices)) the window may never
+open; a timer can run
+`/Applications/gamma.app/Contents/MacOS/gamma-app --auto-update`, which
+installs an update only if automatic installs are on in the settings (the
+hub, run with `--service`, then restarts on the new version once nothing
+runs).
 
 macOS has no NVIDIA GPUs: simulations run on the CPU engine or on remote GPU
 hosts ([remote.md](remote.md)).

@@ -95,8 +95,8 @@ fn app_info(app: tauri::AppHandle) -> Value {
 }
 
 #[tauri::command]
-fn mark_healthy() -> Result<(), String> {
-    update::mark_healthy().map_err(|e| format!("{e:#}"))
+fn mark_healthy(app: tauri::AppHandle) -> Result<(), String> {
+    update::mark_healthy(&app.package_info().version.to_string()).map_err(|e| format!("{e:#}"))
 }
 
 /// The window opens at its configured size where the screen has room for it,
@@ -147,6 +147,7 @@ fn main() {
             opened_files,
             update::update_check,
             update::update_install,
+            update::update_auto,
             update::update_rollback
         ])
         .setup(move |app| {
