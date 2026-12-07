@@ -5,6 +5,9 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+- Phone and tablet browsers show one project pane at a time. The header
+  selects the view, the bottom bar opens the object tree, inspector and
+  chat, and the layout and 3-D viewers support touch pan and pinch zoom.
 - The app asks, the first time it opens, how gamma should update: install
   updates automatically, tell you when there is one, or not check. With
   automatic installs a new version installs in the background (on Windows,

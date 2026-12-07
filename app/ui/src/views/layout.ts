@@ -2,6 +2,7 @@
 // draw call per layer plus outlines), ports and labels on a 2-D overlay.
 
 import { store, css, rgb } from "../lib/store";
+import { bindTouch } from "../lib/touch";
 import { el, fitCanvas, fmt } from "../lib/util";
 
 const VS = `#version 300 es
@@ -26,6 +27,7 @@ export class LayoutView {
   measureMode = false;
   hoverText = "";
   private drag: { x: number; y: number; cx: number; cy: number } | null = null;
+  private fitted = true;
   private raf = 0;
   private meta = el("span", { class: "muted small mono", id: "layout-meta" });
 
@@ -42,7 +44,7 @@ export class LayoutView {
     this.gl = this.canvas.getContext("webgl2", { antialias: true, premultipliedAlpha: false })!;
     this.initGL();
     this.bind();
-    new ResizeObserver(() => this.schedule()).observe(this.canvas);
+    new ResizeObserver(() => { if (this.fitted) this.fit(); else this.schedule(); }).observe(this.canvas);
     store.on("layout", () => this.load());
     store.on("theme", () => { this.load(true); });
     store.on("selection", () => this.schedule());
@@ -69,7 +71,6 @@ export class LayoutView {
     const meta = this.meta;
     if (!lay) { this.schedule(); return; }
     if (meta) meta.textContent = `${lay.top.length > 42 ? lay.top.slice(0, 40) + "…" : lay.top} · ${lay.polygons} polygons · ${fmt(lay.bbox.max[0] - lay.bbox.min[0], 2)} × ${fmt(lay.bbox.max[1] - lay.bbox.min[1], 2)} µm`;
-    const firstLoad = this.layers.length === 0 && this.view.s === 20;
     await Promise.all(lay.layers.map(async (l: any) => {
       const key = `${l.layer[0]}/${l.layer[1]}`;
       const [mesh, outline] = await Promise.all([store.hub.bytes(store.p(`/layout/mesh?layer=${key}`)), store.hub.bytes(store.p(`/layout/outline?layer=${key}`))]);
@@ -90,22 +91,25 @@ export class LayoutView {
       this.layers.push({ key, vao, n: ni, lineVao: lvao, nl, color: rgb(l.color), z: l.zmax ?? 0, bufs: [vb, ib, lb] });
     }));
     this.layers.sort((a, b) => a.z - b.z);
-    if (firstLoad || force === false) { if (firstLoad) this.fit(); }
+    if (this.fitted) this.fit();
     this.schedule();
   }
 
   fit() {
     const lay = store.layout; if (!lay) return;
     const r = this.canvas.getBoundingClientRect();
+    this.fitted = true;
+    if (!r.width || !r.height) return;
     const b = lay.bbox;
     this.view.cx = (b.min[0] + b.max[0]) / 2; this.view.cy = (b.min[1] + b.max[1]) / 2;
-    this.view.s = Math.min((r.width - 120) / Math.max(b.max[0] - b.min[0], 1e-3), (r.height - 140) / Math.max(b.max[1] - b.min[1], 1e-3));
+    this.view.s = Math.min(Math.max(1, r.width - 120) / Math.max(b.max[0] - b.min[0], 1e-3), Math.max(1, r.height - 140) / Math.max(b.max[1] - b.min[1], 1e-3));
     this.schedule();
   }
 
   zoomTo(b: { min: number[]; max: number[] }) {
     const r = this.canvas.getBoundingClientRect();
     this.view.cx = (b.min[0] + b.max[0]) / 2; this.view.cy = (b.min[1] + b.max[1]) / 2;
+    this.fitted = false;
     const w = Math.max(b.max[0] - b.min[0], 0.5), h = Math.max(b.max[1] - b.min[1], 0.5);
     this.view.s = Math.min(this.view.s * 4, Math.min(r.width / (w * 3), r.height / (h * 3)));
     this.schedule();
@@ -122,40 +126,41 @@ export class LayoutView {
 
   bind() {
     const c = this.canvas;
+    bindTouch(c, (before, after, scale) => {
+      this.fitted = false;
+      const [wx, wy] = this.toWorld(before.x, before.y);
+      this.view.s *= scale;
+      const [x, y] = this.toWorld(after.x, after.y);
+      this.view.cx += wx - x;
+      this.view.cy += wy - y;
+      this.schedule();
+    }, (p) => this.pick(p.x, p.y));
     c.addEventListener("wheel", (e) => {
       e.preventDefault();
       const [wx, wy] = this.toWorld(e.offsetX, e.offsetY);
+      this.fitted = false;
       const k = Math.exp(-e.deltaY * 0.0015);
       this.view.s *= k;
       this.view.cx = wx - (wx - this.view.cx) / k; this.view.cy = wy - (wy - this.view.cy) / k;
       this.schedule();
     }, { passive: false });
-    c.addEventListener("pointerdown", (e) => { c.setPointerCapture(e.pointerId); this.drag = { x: e.offsetX, y: e.offsetY, cx: this.view.cx, cy: this.view.cy }; c.focus(); });
+    c.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch") return; c.setPointerCapture(e.pointerId); this.drag = { x: e.offsetX, y: e.offsetY, cx: this.view.cx, cy: this.view.cy }; c.focus(); });
     c.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch") return;
       const [wx, wy] = this.toWorld(e.offsetX, e.offsetY);
       store.emit("cursor", `x ${fmt(wx, 3)} µm  y ${fmt(wy, 3)} µm`);
       if (this.drag) {
+        this.fitted = false;
         this.view.cx = this.drag.cx - (e.offsetX - this.drag.x) / this.view.s;
         this.view.cy = this.drag.cy + (e.offsetY - this.drag.y) / this.view.s;
         this.schedule();
       } else if (this.measureMode && this.measure.length === 1) { this.hoverText = `${wx},${wy}`; this.schedule(); }
     });
-    c.addEventListener("pointerup", async (e) => {
+    c.addEventListener("pointerup", (e) => {
+      if (e.pointerType === "touch") return;
       const moved = this.drag && Math.hypot(e.offsetX - this.drag.x, e.offsetY - this.drag.y) > 3;
       this.drag = null;
-      if (moved) return;
-      const [wx, wy] = this.toWorld(e.offsetX, e.offsetY);
-      if (this.measureMode) {
-        if (this.measure.length >= 2) this.measure = [];
-        this.measure.push(this.snap(wx, wy));
-        this.schedule();
-        return;
-      }
-      const tol = 6 / this.view.s;
-      try {
-        const hit = await store.hub.get(store.p(`/layout/pick?x=${wx}&y=${wy}&tol=${tol}`));
-        store.select(hit ? { reference: hit.reference, description: hit.description, bbox: hit.bbox } : { reference: `point:${fmt(wx, 4)},${fmt(wy, 4)}`, description: `point (${fmt(wx, 4)}, ${fmt(wy, 4)}) µm in the layout` });
-      } catch { /* no layout */ }
+      if (!moved) this.pick(e.offsetX, e.offsetY);
     });
     c.addEventListener("keydown", (e) => {
       const step = 60 / this.view.s;
@@ -168,9 +173,25 @@ export class LayoutView {
       else if (e.key === "+" || e.key === "=") this.view.s *= 1.25;
       else if (e.key === "-") this.view.s /= 1.25;
       else return;
+      if (!["f", "F", "m", "M"].includes(e.key)) this.fitted = false;
       e.preventDefault();
       this.schedule();
     });
+  }
+
+  async pick(x: number, y: number) {
+    const [wx, wy] = this.toWorld(x, y);
+    if (this.measureMode) {
+      if (this.measure.length >= 2) this.measure = [];
+      this.measure.push(this.snap(wx, wy));
+      this.schedule();
+      return;
+    }
+    const tol = 6 / this.view.s;
+    try {
+      const hit = await store.hub.get(store.p(`/layout/pick?x=${wx}&y=${wy}&tol=${tol}`));
+      store.select(hit ? { reference: hit.reference, description: hit.description, bbox: hit.bbox } : { reference: `point:${fmt(wx, 4)},${fmt(wy, 4)}`, description: `point (${fmt(wx, 4)}, ${fmt(wy, 4)}) µm in the layout` });
+    } catch { /* no layout */ }
   }
 
   /** Snap to a port centre within 8 px. */

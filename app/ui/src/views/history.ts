@@ -2,7 +2,7 @@
 // two checkpoints (files, layout, results) and review comments.
 
 import { store } from "../lib/store";
-import { el, fmt, toast } from "../lib/util";
+import { dataTable, el, fmt, toast } from "../lib/util";
 
 export class HistoryView {
   root = el("div", { class: "page" });
@@ -41,7 +41,7 @@ export class HistoryView {
       el("p", { class: "lede" }, "A checkpoint is a git commit of the project made by gamma, at the end of every agent turn or when you ask. Pick A and B to compare layouts and results."),
       el("div", { style: { display: "flex", gap: "14px", alignItems: "center", flexWrap: "wrap" } }, msg, el("button", { class: "link accent", onclick: create }, "Create checkpoint")),
       el("h2", {}, "Checkpoints"),
-      rows.length ? el("table", { class: "data" }, el("tr", {}, el("th", {}, "#"), el("th", {}, "Message"), el("th", {}, "By"), el("th", {}, "When (UTC)"), el("th", {}, "Compare")), ...rows) : el("p", { class: "serif muted" }, "No checkpoints yet."),
+      rows.length ? dataTable(el("tr", {}, el("th", {}, "#"), el("th", {}, "Message"), el("th", {}, "By"), el("th", {}, "When (UTC)"), el("th", {}, "Compare")), ...rows) : el("p", { class: "serif muted" }, "No checkpoints yet."),
       this.diffBox,
       el("h2", {}, "Review comments"),
       el("div", { style: { display: "flex", gap: "14px", alignItems: "center", flexWrap: "wrap", marginBottom: "10px" } }, comment, el("button", { class: "link accent", onclick: addComment }, "Add comment")),
@@ -60,12 +60,12 @@ export class HistoryView {
     this.diffBox.replaceChildren(
       el("h2", {}, `Checkpoint ${this.a} → ${this.b ?? "now"}`),
       el("p", { class: "mono small" }, d.files.length ? d.files.join("   ") : "no files changed"),
-      lay ? el("table", { class: "data" }, el("tr", {}, el("th", {}, "Layer"), el("th", {}, "Added"), el("th", {}, "Removed"), el("th", {}, "Area added µm²"), el("th", {}, "Area removed µm²")),
+      lay ? dataTable(el("tr", {}, el("th", {}, "Layer"), el("th", {}, "Added"), el("th", {}, "Removed"), el("th", {}, "Area added µm²"), el("th", {}, "Area removed µm²")),
         ...lay.layers.map((l: any) => el("tr", {}, el("td", { class: "mono" }, `${l.layer[0]}/${l.layer[1]}`), el("td", { class: "num" }, String(l.added.length)), el("td", { class: "num" }, String(l.removed.length)), el("td", { class: "num" }, fmt(l.added_area, 3)), el("td", { class: "num" }, fmt(l.removed_area, 3)))))
         : el("p", { class: "serif muted" }, d.layout_note || "No layout to compare."),
       lay && (lay.ports_moved.length || lay.ports_added.length || lay.ports_removed.length) ? el("p", { class: "small" }, `ports moved: ${lay.ports_moved.join(", ") || "–"}; added: ${lay.ports_added.join(", ") || "–"}; removed: ${lay.ports_removed.join(", ") || "–"}`) : "",
       ...d.results.map((r: any) => el("div", {}, el("h2", {}, `Results: ${r.sim}`),
-        el("table", { class: "data" }, el("tr", {}, el("th", {}, "Metric"), el("th", {}, "A"), el("th", {}, "B"), el("th", {}, "Change")),
+        dataTable(el("tr", {}, el("th", {}, "Metric"), el("th", {}, "A"), el("th", {}, "B"), el("th", {}, "Change")),
           ...r.metrics.filter((m: any) => !m.metric.startsWith("run.")).map((m: any) => el("tr", {}, el("td", { class: "mono small" }, m.metric), el("td", { class: "num" }, fmt(m.before, 4)), el("td", { class: "num" }, fmt(m.after, 4)), el("td", { class: "num" }, fmt(m.change, 4))))))));
   }
 }

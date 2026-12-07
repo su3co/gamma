@@ -445,6 +445,11 @@ inspector for the selected object (parameters, editable where the source is
 a text value), and the conversation with the agent. Every action has a keyboard path; the command
 palette (Cmd/Ctrl-K) lists them all.
 
+On compact screens the header has a view picker and a menu. The bottom bar
+switches between Objects, View, Inspector and Chat. The conversation stays
+mounted when switching panes, and the composer follows the visible viewport
+when the keyboard opens. In Layout and 3-D, one finger pans and a pinch zooms.
+
 Rendering: layouts are triangulated in Rust and drawn with WebGL2 (one draw
 call per layer, instanced port glyphs), so layouts with millions of vertices
 pan and zoom at frame rate; field maps are float textures with the colour map

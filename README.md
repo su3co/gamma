@@ -64,6 +64,10 @@ you use, and every view follows its edits as it makes them.
 - **Desktop app for macOS, Linux and Windows** with signed automatic
   updates, stable and beta channels, and rollback.
 
+On a phone or tablet, open the hub in a browser through your authenticating
+reverse proxy. Pick a view in the header, tap a port in Objects to inspect
+it, or open Chat to talk with the agent about the project.
+
 | | |
 |---|---|
 | ![Layout](docs/img/layout-dark.png) | ![3-D](docs/img/3d-light.png) |

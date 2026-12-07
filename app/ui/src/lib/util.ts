@@ -1,3 +1,5 @@
+export const compactWorkspace = matchMedia("(max-width: 1199px), (pointer: coarse) and (max-width: 1366px)");
+
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, any> = {}, ...children: (Node | string | null | undefined | false)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -12,11 +14,17 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<
   return e;
 }
 
+export function dataTable(...rows: (HTMLTableRowElement | null)[]) {
+  return el("div", { class: "table-scroll" }, el("table", { class: "data" }, ...rows));
+}
+
 export function fmt(x: number | null | undefined, digits = 3): string {
   if (x === null || x === undefined || !isFinite(x)) return "–";
   const a = Math.abs(x);
   if (a !== 0 && (a < 1e-3 || a >= 1e5)) return x.toExponential(2);
-  return x.toFixed(digits).replace(/\.?0+$/, "") || "0";
+  // trailing zeros of the decimals only: 180 stays 180
+  const s = x.toFixed(digits);
+  return s.includes(".") ? s.replace(/\.?0+$/, "") : s;
 }
 
 export function fmtTime(s: number): string {

@@ -5,7 +5,7 @@
 import { store, css } from "../lib/store";
 import { enc } from "../lib/api";
 import { Plot } from "../lib/plot";
-import { el, fitCanvas, fmt, toast } from "../lib/util";
+import { dataTable, el, fitCanvas, fmt, toast } from "../lib/util";
 
 export class CircuitView {
   root = el("div", { class: "page" });
@@ -38,13 +38,13 @@ export class CircuitView {
       });
       box.append(
         el("div", { class: "grid2" },
-          el("div", {}, el("table", { class: "data" }, el("tr", {}, el("th", {}, "Component"), el("th", {}, "Model"), el("th", {}, "Parameters")),
+          el("div", {}, dataTable(el("tr", {}, el("th", {}, "Component"), el("th", {}, "Model"), el("th", {}, "Parameters")),
             ...v.components.map((n: any) => el("tr", { "data-click": "1", onclick: () => store.select({ reference: `circuit:${k.name}/${n.id}`, description: `component ${n.id} (${n.kind}) of circuit ${k.name}`, data: n }) },
               el("td", { class: "mono" }, n.id), el("td", {}, n.kind), el("td", { class: "mono small muted" }, Object.entries(n.params || {}).map(([a, b]) => `${a}=${typeof b === "object" ? JSON.stringify(b) : b}`).join(" ")))))),
           el("div", {},
             v.connections.length ? el("p", { class: "mono small" }, v.connections.map((x: string[]) => `${x[0]} → ${x[1]}`).join("   ")) : "",
             v.inputs.length ? el("p", { class: "small" }, `inputs ${v.inputs.join(", ")} · outputs ${v.outputs.join(", ")}`) : "",
-            el("table", { class: "data" }, el("tr", {}, el("th", {}, "Task"), el("th", {}, "Type")), ...v.tasks.map((t: any) => el("tr", {}, el("td", { class: "mono" }, t.id), el("td", {}, t.type ?? t.kind)))))),
+            dataTable(el("tr", {}, el("th", {}, "Task"), el("th", {}, "Type")), ...v.tasks.map((t: any) => el("tr", {}, el("td", { class: "mono" }, t.id), el("td", {}, t.type ?? t.kind)))))),
         el("div", { class: "actions" }, run, prog),
         results);
       const last = await store.hub.get(store.p(`/circuits/${enc(k.name)}/results`)).catch(() => null);
@@ -77,7 +77,7 @@ export function renderSummary(box: HTMLElement, s: any) {
   for (const t of s.tables ?? []) {
     grid.append(el("div", { class: "figure", style: { height: "auto", padding: "30px 14px 12px" } }, el("div", { class: "cap" }, t.title),
       // a wide matrix (capacitances of many conductors) scrolls sideways; its numbers do not break
-      el("div", { class: "table-scroll" }, el("table", { class: "data" }, ...t.rows.map((r: string[]) => el("tr", {}, ...r.map((x) => el("td", { class: numeric(x) ? "num" : "mono small" }, x))))))));
+      dataTable(...t.rows.map((r: string[]) => el("tr", {}, ...r.map((x) => el("td", { class: numeric(x) ? "num" : "mono small" }, x)))))));
   }
   box.replaceChildren(grid);
 }
