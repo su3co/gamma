@@ -5,6 +5,12 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-07
+
+Five examples come with gamma, a DFT engine (Quantum ESPRESSO and phonopy)
+feeds lightsim with computed optical constants, and the start page lists
+your projects by name.
+
 - Project files (`.gm`) keep executable scripts executable. An imported
   project used to show its scripts as changed, and the next checkpoint
   recorded them as no longer executable; files written by 0.2.0 take the

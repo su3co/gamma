@@ -1419,7 +1419,7 @@ dependencies = [
 
 [[package]]
 name = "gamma-app"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -1435,7 +1435,7 @@ dependencies = [
 
 [[package]]
 name = "gamma-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -1459,7 +1459,7 @@ dependencies = [
 
 [[package]]
 name = "gamma-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "dunce",
@@ -1477,7 +1477,7 @@ dependencies = [
 
 [[package]]
 name = "gamma-hub"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -1511,7 +1511,7 @@ dependencies = [
 
 [[package]]
 name = "gamma-quantum"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "gamma-core",
@@ -1522,7 +1522,7 @@ dependencies = [
 
 [[package]]
 name = "gamma-render"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -1533,7 +1533,7 @@ dependencies = [
 
 [[package]]
 name = "gamma-sim"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1553,7 +1553,7 @@ dependencies = [
 
 [[package]]
 name = "gamma-studies"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "gamma-core",
