@@ -265,8 +265,47 @@ enum Cmd {
         #[command(subcommand)]
         cmd: AgentCmd,
     },
+    /// A project as one file (.gm): export it, import one, look inside one
+    Project {
+        #[command(subcommand)]
+        cmd: ProjectCmd,
+    },
     /// Stop the hub
     Stop,
+}
+
+#[derive(Subcommand)]
+enum ProjectCmd {
+    /// Write the project into a .gm file (its files, generated GDS and specs, history)
+    Export {
+        /// The file to write (default: <project folder name>.gm in the current folder)
+        file: Option<PathBuf>,
+        /// Include the large result files runs keep out of git (fields, raw outputs)
+        #[arg(long)]
+        results: bool,
+        /// Leave out gamma's generated files under build/
+        #[arg(long)]
+        no_build: bool,
+        /// Leave out the history (checkpoints)
+        #[arg(long)]
+        no_history: bool,
+    },
+    /// Unpack a .gm file into a new project folder (automatic builds stay off until you turn them on)
+    Import {
+        /// The .gm file
+        file: PathBuf,
+        /// The new project folder (default: named after the project, in gamma's projects folder)
+        #[arg(long)]
+        to: Option<PathBuf>,
+        /// Open it in the hub afterwards
+        #[arg(long)]
+        open: bool,
+    },
+    /// Show what a .gm file holds without unpacking it
+    Inspect {
+        /// The .gm file
+        file: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -345,6 +384,121 @@ enum AgentCmd {
         /// The message
         text: String,
     },
+}
+
+fn project_cmd(cli: &Cli, cmd: &ProjectCmd) -> Result<()> {
+    use gamma_hub::archive;
+    let size = |b: u64| {
+        if b >= 1 << 30 {
+            format!("{:.1} GB", b as f64 / 1e9)
+        } else if b >= 1 << 20 {
+            format!("{:.1} MB", b as f64 / 1e6)
+        } else {
+            format!("{:.0} kB", (b as f64 / 1e3).max(1.0))
+        }
+    };
+    match cmd {
+        ProjectCmd::Export {
+            file,
+            results,
+            no_build,
+            no_history,
+        } => {
+            let root = project_dir(cli)?;
+            let out = match file {
+                Some(f) => f.clone(),
+                None => std::env::current_dir()?.join(format!(
+                    "{}.{}",
+                    root.file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "project".into()),
+                    archive::EXT
+                )),
+            };
+            let out = if out.extension().is_none() {
+                out.with_extension(archive::EXT)
+            } else {
+                out
+            };
+            let v = archive::export(
+                &root,
+                &out,
+                archive::Options {
+                    build: !no_build,
+                    results: *results,
+                    history: !no_history,
+                },
+            )?;
+            print(cli, &v, |v| {
+                format!(
+                    "wrote {} ({}, {} files{})",
+                    out.display(),
+                    size(v["bytes"].as_u64().unwrap_or(0)),
+                    v["files"],
+                    if v["history"] == true {
+                        format!(", {} checkpoints", v["checkpoints"])
+                    } else {
+                        String::new()
+                    }
+                )
+            });
+        }
+        ProjectCmd::Import { file, to, open } => {
+            let m = archive::inspect(file)?;
+            let dest = match to {
+                Some(t) => t.clone(),
+                None => archive::free_folder(
+                    &gamma_hub::config::UserConfig::load().projects_dir(),
+                    &m.name,
+                ),
+            };
+            archive::import(file, &dest)?;
+            let dest = dunce::canonicalize(&dest).unwrap_or(dest);
+            if *open {
+                let c = Client::connect("cli")?;
+                c.post("/api/open", json!({"path": dest}))?;
+            }
+            let v = json!({"root": dest, "name": m.name, "files": m.files.len(), "history": m.history, "checkpoints": m.checkpoints, "gamma": m.gamma});
+            print(cli, &v, |_| {
+                format!(
+                    "imported \"{}\" into {}{}; automatic builds are off until you turn them on (its scripts run when you build)",
+                    m.name,
+                    dest.display(),
+                    if m.history {
+                        format!(" with its history ({} checkpoints)", m.checkpoints)
+                    } else {
+                        String::new()
+                    }
+                )
+            });
+        }
+        ProjectCmd::Inspect { file } => {
+            let m = archive::inspect(file)?;
+            let v = json!(m);
+            print(cli, &v, |_| {
+                let total: u64 = m.files.iter().map(|e| e.size).sum();
+                format!(
+                    "\"{}\": {} files ({}), written by gamma {} on {}{}{}",
+                    m.name,
+                    m.files.len(),
+                    size(total),
+                    m.gamma,
+                    m.exported,
+                    if m.history {
+                        format!(", history of {} checkpoints", m.checkpoints)
+                    } else {
+                        ", no history".into()
+                    },
+                    if m.options.results {
+                        ", with full results"
+                    } else {
+                        ""
+                    }
+                )
+            });
+        }
+    }
+    Ok(())
 }
 
 fn project_dir(cli: &Cli) -> Result<PathBuf> {
@@ -571,6 +725,7 @@ fn real_main(cli: &Cli) -> Result<()> {
             println!("created a gamma project in {}", d.display());
             Ok(())
         }
+        Cmd::Project { cmd } => project_cmd(cli, cmd),
         Cmd::Stop => {
             match gamma_hub::read_hub_info() {
                 Some(i) if gamma_hub::discovery::alive(&i) => {

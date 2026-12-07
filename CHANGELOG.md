@@ -5,6 +5,19 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+- Projects travel as one file, `.gm`: its files, the GDS and specs gamma
+  generated, its history (every checkpoint) and, on request, the full
+  results of its runs, with a table of contents of sizes and checksums.
+  *Export project (.gm)* among the commands (saved to Downloads in the app,
+  downloaded in a browser), *Import a project file* on the start page or a
+  file dropped on it, double-clicking a `.gm` file (the app registers the
+  type), `gamma project export|import|inspect`, and the tools
+  `project_export` and `project_import`. Imports check every name, size and
+  checksum before anything lands and refuse files from a newer format. A
+  project imported from a file starts with automatic builds off, so its
+  scripts run only when you build, until you turn them on. New and imported
+  projects go into gamma's projects folder (`projects` in gamma's config;
+  default `Documents/gamma`).
 - The conversation panel runs agents that speak the Agent Client Protocol
   (ACP) as well as Claude Code and Codex: omp, OpenCode, Gemini CLI, Goose
   and the ACP adapters of Claude Code and Codex, listed with whether each

@@ -37,9 +37,10 @@ time.workspace = true
 sha2.workspace = true
 hex.workspace = true
 crc32fast.workspace = true
+tempfile.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
 reqwest.workspace = true
 
 [lints]

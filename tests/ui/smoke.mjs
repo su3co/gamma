@@ -58,7 +58,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 }
 `);
 mkdirSync(join(work, "cfg"), { recursive: true });
-writeFileSync(join(work, "cfg", "config.toml"), `[agent]\n\n[[agent.acp]]\nid = "smoke-acp"\nname = "Smoke agent"\ncommand = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(acpAgent)}]\n`);
+writeFileSync(join(work, "cfg", "config.toml"), `projects = ${JSON.stringify(join(work, "projects"))}\n\n[agent]\n\n[[agent.acp]]\nid = "smoke-acp"\nname = "Smoke agent"\ncommand = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(acpAgent)}]\n`);
 const gamma = join(root, "target/release/gamma");
 const tHub = Date.now();
 const hub = spawn(gamma, ["hub", "--port", "0", "--ui", join(root, "app/ui/dist")], { env, stdio: "ignore" });
@@ -181,6 +181,35 @@ for (const theme of ["dark", "light"]) {
       }
     }
     await page.click(".agent >> text=Stop").catch(() => {});
+  }
+  // the project as a .gm file: downloaded from the export dialog, imported again from the start page
+  if (theme === "dark") {
+    await page.keyboard.press("Control+k");
+    await page.fill('.palette input', "Export project");
+    await page.keyboard.press("Enter");
+    const dlg = await page.waitForSelector('.modal[aria-label="Export project"]', { timeout: 10000 }).catch(() => null);
+    if (!dlg) { failed = true; console.log(`FAIL ${theme}: no export dialog`); }
+    else {
+      await page.screenshot({ path: join(out, `export-${theme}.png`) });
+      const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }).catch(() => null), page.click('.modal >> text=Download')]);
+      const gm = join(work, "exported.gm");
+      if (!dl) { failed = true; console.log(`FAIL ${theme}: the export did not download`); }
+      else {
+        await dl.saveAs(gm);
+        await page.click("header.top .name .app");
+        await page.waitForSelector(".start input", { timeout: 10000 });
+        await page.setInputFiles('.start input[type="file"]', gm);
+        const chip = await page.waitForSelector("header.top .name .imported", { timeout: 30000 }).catch(() => null);
+        if (!chip) { failed = true; console.log(`FAIL ${theme}: the downloaded .gm did not import`); }
+        else await page.screenshot({ path: join(out, `imported-${theme}.png`) });
+        // back to the fixture project
+        await page.click("header.top .name .app");
+        const st = await page.waitForSelector(".start input", { timeout: 10000 });
+        await st.fill(project);
+        await page.click(".start >> text=Open");
+        await page.waitForSelector("nav.tree .row", { timeout: 15000 });
+      }
+    }
   }
   // select a port from the tree and check the inspector follows
   if ((await page.$("nav.tree >> text=o1")) !== null) {

@@ -226,7 +226,8 @@ lightsim version, wall time, measured throughput.
 only. Kinds: `file.changed`, `layout.built`, `sim.queued`, `sim.progress`
 (not logged, streamed), `sim.done`, `selection`, `checkpoint`, `comment`,
 `agent.message`, `agent.tool`, `agent.plan`, `agent.permission`,
-`agent.permission_answered`, `agent.result`, `agent.turn_end`, `film.queued`, `film.progress`, `film.done`,
+`agent.permission_answered`, `agent.result`, `agent.turn_end`,
+`project.exported`, `project.imported`, `film.queued`, `film.progress`, `film.done`,
 `film.log` and `film.frame` (streamed), `pdk.used`, `pdk.show`,
 `pdk.installed`, `pdk.built` (streamed), `error`. On start-up a torn last line is
 dropped. Clients subscribe over a WebSocket and receive every event after the
@@ -242,6 +243,27 @@ and when a person asks. Two checkpoints compare as a **layout diff**
 **result diff** (the metrics of the runs attached to each). Comments are
 anchored to a checkpoint and optionally to an object (cell, port, monitor,
 point) and live in `.gamma/comments.jsonl`.
+
+### Project files (.gm)
+
+A project travels as one file, `.gm`: a zip archive with a table of contents
+(`gamma-project.json`: format, format version, the gamma that wrote it, the
+project's name, the options, and every file with its size and SHA-256), the
+project's files under `project/`, and its git history as a bundle
+(`history.bundle`, every checkpoint) when the project is the top of its own
+repository. It holds the files git tracks or would track, gamma's generated
+files under `build/` (so the design shows where its scripts cannot run) and,
+on request, the result files runs keep out of git; never `.gamma/local/` or
+`.git/`. Import checks every name (no absolute path, `..`, drive or link),
+every size and checksum, and the format version before anything lands, then
+restores the history (changes made after the last checkpoint show as
+changes) or makes a first checkpoint. An imported project is marked in
+`.gamma/local/imported.json` and starts with automatic builds off; turning
+them on trusts it. The hub exports to a path or as a download
+(`/api/p/{id}/export.gm`), and imports from a path or an upload
+(`/api/import/upload`), so a browser on another device can do both. The
+desktop app registers `.gm` with the system and imports a file it is asked
+to open.
 
 ### Object references
 

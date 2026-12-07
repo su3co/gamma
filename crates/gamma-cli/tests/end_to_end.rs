@@ -1600,3 +1600,75 @@ fn acp_agent_in_the_conversation() {
     assert!(log.contains("prompt 2 plain wait"), "{log}");
     assert_eq!(hub.get(&pp("/agent"))["session"], Value::Null);
 }
+
+/// A project as one .gm file: sizes, written to a path, downloaded, uploaded
+/// and imported into the projects folder, imported from a path, with its
+/// checkpoints; an imported project's automatic builds stay off until turned on.
+#[test]
+fn project_files() {
+    let d = tempfile::tempdir().unwrap();
+    let root = make_project(d.path());
+    let hub = start_hub(d.path());
+    let id = hub.post("/api/open", json!({"path": root}))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let pp = |s: &str| format!("/api/p/{id}{s}");
+    hub.post(&pp("/checkpoints"), json!({"message": "First"}));
+    let sizes = hub.get(&pp("/export"));
+    assert_eq!(sizes["history"], true, "{sizes}");
+    assert!(sizes["build"]["files"].as_u64().unwrap() >= 3, "{sizes}");
+    let out = d.path().join("wire.gm");
+    let v = hub.post(&pp("/export"), json!({"path": out}));
+    assert_eq!(v["history"], true, "{v}");
+    assert!(out.is_file());
+
+    // downloaded as a browser would, then uploaded back
+    let bytes = hub.bytes(&pp("/export.gm?results=0"));
+    assert_eq!(&bytes[..2], b"PK");
+    let r = reqwest::blocking::Client::new()
+        .post(format!(
+            "{}/api/import/upload?name=wire.gm&parent={}",
+            hub.url,
+            d.path().join("imports").display()
+        ))
+        .bearer_auth(&hub.token)
+        .body(bytes)
+        .send()
+        .unwrap();
+    assert!(r.status().is_success(), "{}", r.status());
+    let up: Value = r.json().unwrap();
+    assert_eq!(up["name"], "Wire");
+    assert_eq!(up["autobuild"], false, "{up}");
+    assert_eq!(up["imported"]["file"], "wire.gm");
+    let up_root = PathBuf::from(up["root"].as_str().unwrap());
+    assert!(up_root.starts_with(d.path().join("imports").canonicalize().unwrap()));
+    assert!(up_root.join("build/wire.gds").is_file());
+    let upid = up["id"].as_str().unwrap();
+    let cps = hub.get(&format!("/api/p/{upid}/checkpoints"));
+    assert_eq!(cps["checkpoints"].as_array().unwrap().len(), 1, "{cps}");
+    // turning automatic builds on trusts it
+    hub.post(&format!("/api/p/{upid}/autobuild"), json!({"on": true}));
+    assert_eq!(hub.get(&format!("/api/p/{upid}"))["imported"], Value::Null);
+
+    // from a path on this machine, into a named folder; a second time there: refused
+    let to = d.path().join("second");
+    let v = hub.post("/api/import", json!({"path": out, "to": to}));
+    assert_eq!(v["name"], "Wire");
+    let r = reqwest::blocking::Client::new()
+        .post(format!("{}/api/import", hub.url))
+        .bearer_auth(&hub.token)
+        .json(&json!({"path": out, "to": to}))
+        .send()
+        .unwrap();
+    assert!(!r.status().is_success());
+    // not a project file
+    std::fs::write(d.path().join("junk.gm"), b"hello").unwrap();
+    let r = reqwest::blocking::Client::new()
+        .post(format!("{}/api/import", hub.url))
+        .bearer_auth(&hub.token)
+        .json(&json!({"path": d.path().join("junk.gm")}))
+        .send()
+        .unwrap();
+    assert!(!r.status().is_success());
+}

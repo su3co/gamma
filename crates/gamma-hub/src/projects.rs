@@ -49,6 +49,7 @@ impl ProjectState {
     pub fn open(root: &Path) -> Result<Arc<ProjectState>> {
         let project = Project::open(root)?;
         let log = EventLog::open(project.local_dir().join("events.jsonl"))?;
+        let trusted = crate::archive::untrusted(&project.root).is_none();
         Ok(Arc::new(ProjectState {
             id: project_id(&project.root),
             project: RwLock::new(project),
@@ -56,7 +57,9 @@ impl ProjectState {
             cache: Mutex::new(Cache::default()),
             selection: Mutex::new(None),
             build_lock: tokio::sync::Mutex::new(()),
-            autobuild: std::sync::atomic::AtomicBool::new(true),
+            // a project imported from a file runs its scripts when the person builds,
+            // not by itself, until they turn automatic builds on
+            autobuild: std::sync::atomic::AtomicBool::new(trusted),
             watcher: Mutex::new(None),
         }))
     }
@@ -439,6 +442,7 @@ impl ProjectState {
             "description": p.manifest.project.description,
             "manifest": p.manifest,
             "autobuild": self.autobuild.load(std::sync::atomic::Ordering::Relaxed),
+            "imported": crate::archive::untrusted(&p.root),
             "layout_error": self.cache.lock().unwrap().layout_error,
         })
     }

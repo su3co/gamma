@@ -1,6 +1,7 @@
 // gamma's window: top navigation, project tree, viewers, inspector and the
 // agent conversation, all as clients of the hub.
 
+import { exportProject, importButton, importedChip, importFile } from "./lib/projectfile";
 import { Hub, findHub, inTauri } from "./lib/api";
 import { store, type Tab } from "./lib/store";
 import { el, toast } from "./lib/util";
@@ -29,12 +30,33 @@ async function boot() {
   store.hub = new Hub(addr);
   let info: any;
   try { info = await store.hub.get("/api/hub"); } catch (e: any) { app.replaceChildren(fatal("gamma cannot reach its hub", `${e.message}. Start it with \`gamma hub\`.`)); return; }
+  // project files (.gm) the system opened with gamma: imported, and the last one opened
+  if (inTauri()) {
+    const imported = await importOpened();
+    if (imported) { await openProject(imported, info); return; }
+    import("@tauri-apps/api/event").then(({ listen }) => listen("gamma-opened", async () => {
+      const p = await importOpened();
+      if (p) { sessionStorage.setItem("gamma-project", p.root); location.replace(`${location.pathname}?project=${encodeURIComponent(p.root)}`); }
+    })).catch(() => {});
+  }
   const q = new URLSearchParams(location.search);
   const want = q.get("project") || sessionStorage.getItem("gamma-project") || localStorage.getItem("gamma-last-project");
   let project = info.projects.find((p: any) => p.root === want) || null;
   if (!project && want) project = await store.hub.post("/api/open", { path: want }).catch(() => null);
   if (!project) { app.replaceChildren(startScreen(info)); markHealthy(); return; }
   await openProject(project, info);
+}
+
+/** Import the project files the system opened gamma with; the last project imported, if any. */
+async function importOpened(): Promise<any> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  const files = await invoke<string[]>("opened_files").catch(() => [] as string[]);
+  let last = null;
+  for (const f of files) {
+    try { last = await store.hub.post("/api/import", { path: f }); toast(`Imported ${f.split(/[\\/]/).pop()} into ${last.root}`, "ok", 8000); }
+    catch (e: any) { toast(`${f}: ${e.message}`, "err", 10000); }
+  }
+  return last;
 }
 
 // Back to the start page (open a folder, create a project, recent projects): the window and
@@ -70,12 +92,23 @@ function startScreen(info: any) {
     try { const pr = await post("/api/init", { path: path.value }); await openProject(pr, info); }
     catch (e: any) { toast(e.message, "err", 8000); }
   };
-  return el("div", { class: "empty-view start", style: { gridRow: "1 / -1" } }, el("div", { style: { textAlign: "left", maxWidth: "640px" } },
+  const page = el("div", { class: "empty-view start", style: { gridRow: "1 / -1" } });
+  page.addEventListener("dragover", (e) => e.preventDefault());
+  page.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    const f = [...(e.dataTransfer?.files ?? [])].find((x) => x.name.endsWith(".gm"));
+    if (!f) return;
+    toast(`Importing ${f.name}…`, "ok", 3000);
+    try { await openProject(await importFile(f), info); } catch (err: any) { toast(err.message, "err", 9000); }
+  });
+  page.append(el("div", { style: { textAlign: "left", maxWidth: "640px" } },
     el("h2", { style: { fontSize: "44px" } }, "gamma"),
     el("p", {}, "Design, simulate and test photonic integrated circuits, with lightsim on this machine's CPU, its GPUs, or GPU servers over SSH, and with the agent of your choice working alongside you."),
     el("div", { style: { margin: "22px 0 10px", display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" } }, path,
       el("button", { class: "link accent", onclick: () => open(path.value) }, "Open"), el("button", { class: "link", onclick: create }, "Create project here")),
+    el("div", { style: { margin: "4px 0 10px" } }, importButton((pr) => openProject(pr, info))),
     info.recent?.length ? el("div", {}, el("p", { class: "muted small", style: { margin: "18px 0 6px" } }, "Recent"), ...info.recent.map((r: string) => el("div", {}, el("button", { class: "link mono", onclick: () => open(r) }, r)))) : null));
+  return page;
 }
 
 async function openProject(project: any, hubInfo: any) {
@@ -91,7 +124,7 @@ async function openProject(project: any, hubInfo: any) {
   const themeBtn = el("button", { class: "link opt", onclick: () => store.setTheme(store.theme === "dark" ? "light" : "dark") }, store.theme === "dark" ? "Light" : "Dark");
   store.on("theme", () => (themeBtn.textContent = store.theme === "dark" ? "Light" : "Dark"));
   const header = el("header", { class: "top" },
-    el("div", { class: "name", title: project.root }, el("button", { class: "link app", title: "Open another project", onclick: switchProject }, "gamma"), project.name),
+    el("div", { class: "name", title: project.root }, el("button", { class: "link app", title: "Open another project", onclick: switchProject }, "gamma"), project.name, importedChip(project)),
     nav, el("div", { class: "spacer" }),
     el("div", { class: "links" },
       el("button", { class: "link opt", onclick: () => palette(), title: "Commands (⌘K / Ctrl-K)" }, "Commands"),
@@ -179,6 +212,7 @@ function palette() {
     ["Clear selection", "Esc", () => store.select(null)],
     ["Settings", "", () => openSettings(null)],
     ["Open another project", "", switchProject],
+    ["Export project (.gm)", "", exportProject],
     ...store.sims.map((s) => [`Run ${s.name} on the CPU`, "", () => store.hub.post(store.p(`/sims/${encodeURIComponent(s.name)}/run`), { device: "cpu" }).then(() => store.setTab("run")).catch((e) => toast(e.message, "err"))] as [string, string, () => void]),
   ];
   const input = el("input", { placeholder: "Type a command", "aria-label": "Command" }) as HTMLInputElement;

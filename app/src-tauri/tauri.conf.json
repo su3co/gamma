@@ -88,7 +88,26 @@
         "installMode": "currentUser",
         "installerHooks": "./windows/hooks.nsh"
       }
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "gm"
+        ],
+        "name": "gamma project",
+        "description": "gamma project",
+        "role": "Editor",
+        "mimeType": "application/vnd.gamma.project+zip",
+        "rank": "Owner",
+        "exportedType": {
+          "identifier": "com.su3labs.gamma.project",
+          "conformsTo": [
+            "public.zip-archive",
+            "public.data"
+          ]
+        }
+      }
+    ]
   },
   "plugins": {
     "updater": {

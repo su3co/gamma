@@ -13,6 +13,21 @@ pub struct UserConfig {
     pub updates: Updates,
     #[serde(default)]
     pub agent: AgentCfg,
+    /// Where new and imported projects go (default: `gamma` in the Documents folder).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projects: Option<std::path::PathBuf>,
+}
+
+impl UserConfig {
+    /// The folder new and imported projects go into.
+    pub fn projects_dir(&self) -> std::path::PathBuf {
+        self.projects.clone().unwrap_or_else(|| {
+            dirs::document_dir()
+                .or_else(dirs::home_dir)
+                .unwrap_or_else(std::env::temp_dir)
+                .join("gamma")
+        })
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

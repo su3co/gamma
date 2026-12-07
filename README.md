@@ -46,7 +46,7 @@ you use, and every view follows its edits as it makes them.
   or several), and GPU servers over SSH — design on a laptop, simulate on an
   RTX PRO 6000 or a GB10, with progress and field slices streamed back.
   Device, memory and time estimates before every run.
-- **Built for agents**: an MCP server with 49 tools (inspect layout and
+- **Built for agents**: an MCP server with 51 tools (inspect layout and
   stack, pick a PDK and its cells and show them to you, place and route
   gdsfactory components, set up and run simulations, circuits and studies,
   read results, design-rule and consistency checks, render any view as an
@@ -54,6 +54,10 @@ you use, and every view follows its edits as it makes them.
   gdsfactory, each engine and pic4D, a design history with a checkpoint at
   the end of every agent turn, and click-to-reference: select a port or
   monitor and ask about it.
+- **A project is one file when it travels**: export it as a `.gm` file (its
+  files, the GDS and specs gamma generated, its history, and on request its
+  full results) and open it on any machine: double-click it, drop it on the
+  start page, or `gamma project import`.
 - **One hub per machine** owns the event log, file watching, git, jobs and
   agent processes; the desktop window, browser tabs, the CLI and the MCP
   server are its clients.
@@ -185,6 +189,21 @@ The PDKs view draws every cell of a kit and lets you change a cell's
 parameters and place it; the Films view shows the frames as Blender writes
 them and plays the film. An agent does the same with the `pdk_*` and
 `film_*` tools.
+
+## Project files (.gm)
+
+```bash
+gamma project export                 # <folder>.gm here: files, generated GDS and specs, history
+gamma project export --results       # also the large result files runs keep out of git
+gamma project import ring.gm         # a new folder in gamma's projects folder (Documents/gamma)
+gamma project inspect ring.gm        # what it holds, without unpacking it
+```
+
+In the app: *Export project (.gm)* among the commands, and *Import a project
+file* on the start page (or open the file with gamma). A project from a file
+keeps automatic builds off until you turn them on, so its scripts run only
+when you build, as you would open someone's code in an editor before running
+it.
 
 ## Agents
 
