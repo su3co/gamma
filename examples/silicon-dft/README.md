@@ -1,8 +1,8 @@
 # Silicon from crystal to FDTD
 
-This project measures the electronic bands, density of states, independent-particle dielectric response and phonon bands of diamond silicon. A second study constructs an ideal, unpassivated (001) slab. The FDTD example sends a pulse through 220 nm of the material named `silicon` and records the flux behind it.
+This project measures the electronic bands, density of states, clamped-ion dielectric tensor, optical constants and phonon bands of diamond silicon. A second study constructs an ideal, unpassivated (001) slab. The FDTD example sends a pulse through 220 nm of the material named `silicon` and records the flux behind it.
 
-Install Quantum ESPRESSO with `pw.x`, `dos.x` and `epsilon.x`. On Ubuntu the package is `quantum-espresso`. From the repository root, install the helper in the Python environment used by gamma. Fetch the single norm-conserving PBE pseudopotential from Quantum ESPRESSO and verify its pinned SHA-256 with the example script.
+Install Quantum ESPRESSO with `pw.x`, `ph.x`, `dos.x` and `epsilon.x` in one folder. The example was tested with the conda-forge `qe=7.6` package. From the repository root, install the helper in the Python environment used by gamma. Fetch the single norm-conserving PBE pseudopotential from Quantum ESPRESSO and verify its pinned SHA-256 with the example script.
 
 ```sh
 python -m pip install "./python[dft]"
@@ -18,18 +18,28 @@ In **Studies**, the same fit is available as **Use as material** beneath the opt
 
 ## Silicon checks
 
-These runs used a fixed lattice constant of 5.43 Å and no scissor shift. The small example uses 30 Ry, a 6 × 6 × 6 grid, 16 bands for optics and a 2 × 2 × 2 phonon supercell. It takes about one minute on one CPU core in the tested environment.
+Both bulk runs used QE 7.6, PBE, the FHI norm-conserving Si potential, a 5.43 Å lattice constant and zero scissor shift. The optical energy window was 0–12 eV in 0.01 eV steps, with 0.1 eV interband broadening. The finite-displacement supercell was 2 × 2 × 2.
 
-| Quantity | Small example, QE 7.6 | Comparison |
-|---|---:|---|
-| Indirect gap | 0.5803 eV | Typical PBE result 0.5–0.6 eV. Experiment about 1.12 eV near room temperature. |
-| Lowest direct gap on the path | 2.5706 eV | The indirect transition runs from Γ to (0.4231, 0, 0.4231) in the input reciprocal basis. |
-| Optical triplet at Γ | 15.395 THz | About 15.3 THz in PBE and 15.5 THz experimentally. |
-| n + ik at 1550 nm | 8.240 + 0.0298i | The measured index is about 3.48. This calculation substantially overestimates it. |
+| Quantity | Example (6 × 6 × 6, 30 Ry, 16 bands) | Denser mesh (10 × 10 × 10, 40 Ry, 24 bands) |
+|---|---:|---:|
+| Clamped-ion ε∞ (trace / 3) | 13.00524 | 12.94590 |
+| Raw f-sum / valence f-sum, 0–12 eV | 3.30141 | 3.28993 |
+| ε₂ scale factor | 0.238453 | 0.238920 |
+| n at 1550 nm | 3.68544 | 3.67612 |
+| k at 1550 nm | 0.01036 | 0.01021 |
+| Indirect gap (eV) | 0.58029 | 0.57922 |
+| Lowest direct gap on the path (eV) | 2.57055 | 2.57364 |
+| Γ optical triplet (THz) | 15.39535 | 15.34406 |
 
-With identical inputs QE 6.7 gave 4.553 + 0.0158i at 1550 nm. Raising the sampling to 10 × 10 × 10, the cutoff to 35 Ry and the number of bands to 24 gave 7.421 + 0.0230i with QE 7.6 and 4.126 + 0.0122i with QE 6.7. Both runs still overestimate the index. The reported fit residual measures agreement with the chosen QE spectrum. It does not estimate accuracy against experiment. QE changed its dipole matrix-element calculation between these releases. [QE optical implementation change](https://gitlab.com/QEF/q-e/-/merge_requests/2790) · [Measured silicon index at 1550 nm](https://link.springer.com/article/10.1007/s00340-025-08554-4)
+Both optical meshes use half-step shifts in all three directions. To reproduce the denser run, set `k_grid = [10, 10, 10]`, `k_shift = [1, 1, 1]`, `ecutwfc_ry = 40` and `nbnd = 24`. The small example keeps its ground-state and force meshes unshifted. The sampled gap in both cases runs from Γ to (0.4231, 0, 0.4231) in the input reciprocal basis. Typical silicon PBE values are 0.5–0.6 eV for the gap and about 15.3 THz for the optical phonon. Room-temperature measurements give about 1.12 eV and 15.5 THz.
 
-The phonon calculation subtracts the undisplaced supercell forces. Its three acoustic frequencies at Γ are within 0.000001 THz of zero. The film uses 12 Å total vacuum and a 4 × 4 × 1 mesh. Surface termination, relaxation, thickness and vacuum affect its spectrum. A slab’s calculated permittivity includes the vacuum fraction.
+The denser calculation gives a static electronic index of √12.94590 = 3.598. Dispersion raises it to 3.676 at 1550 nm, where the measured index is about 3.48. PBE overestimates the silicon dielectric constant by about 10% against the experimental 11.7. The calculated subgap k depends on the numerical broadening. [Silicon dielectric data](https://www.ioffe.ru/SVA/NSM/Semicond/Si/optic.html) · [Absolute refractive index measurements](https://arxiv.org/abs/physics/0606168)
+
+For fixed occupations and a gap, `ph.x` supplies the electronic static tensor. Each diagonal ε₂ from `epsilon.x` is rescaled to match its DFPT component in the zero-energy Kramers–Kronig limit. The transformed spectrum supplies n, k and the lightsim material. The f-sum ratio measures oscillator strength in the **raw** energy window against the valence-electron count. With the same small example, QE 6.7 gave a raw ratio of 0.98887, a scale factor of 0.804286 and n = 3.68505, k = 0.01031. A fit over 1200–1700 nm for QE 7.6 reproduces n = 3.68544 with an RMS complex-permittivity error of 0.0000043.
+
+A QE 7.6 comparison with the nonlocal commutator in `simple_ip.x` recovered 0.040 of the valence f-sum through 12 eV with the 16-band basis. A tighter optimal basis and a 100 eV integration window gave 0.295. Its optical interpolation grid is Γ-centered. The runner therefore uses `epsilon.x` on the requested mesh and records that choice in each run. [SIMPLE optical method](https://arxiv.org/abs/1901.03175) · [QE interpolation grid](https://github.com/QEF/q-e/blob/qe-7.6/GWW/simple/khamiltonian.f90)
+
+The film uses 12 Å total vacuum and a 4 × 4 × 1 mesh. A slab’s calculated permittivity includes the vacuum fraction. The unpassivated film uses smeared occupations. If optics is requested, the runner keeps its independent-particle spectrum and records why it skipped DFPT.
 
 ## Study settings
 
@@ -39,10 +49,12 @@ Paths in the study file are relative to that file. As an alternative to the name
 |---|---|
 | `ecutwfc_ry`, `ecutrho_ry`, `conv_thr_ry` | Wavefunction and density cutoffs and electronic convergence threshold in Ry. |
 | `k_grid`, `nbnd` | Three integer mesh sizes and the number of states per spin for bands, DOS and optics. Include empty states. |
+| `k_shift` | Three QE half-step flags (0 or 1). An explicit setting applies to every automatic mesh. By default, SCF and forces use zero shift, and optics and DFPT use half steps (in-plane only for slabs). Band-path coordinates stay fixed. DOS shares the optical mesh when requested together. |
+| `max_log_mb` | Per-program limit in MiB for combined standard output and error, default 200. A program exceeding it is stopped. |
 | `functional`, `pseudo_dir`, `pseudos` | QE functional and local UPF selection by element. Choose matching pseudopotentials. `GAMMA_DFT_PSEUDO_DIR` overrides the folder. |
 | `family = "sssp-efficiency"` | Use the cached SSSP 1.3.0 PBE efficiency family and its recommended cutoffs. Install explicitly with `python -m gamma_dft fetch-sssp`. QE releases through 7.5 require norm-conserving UPFs for optics. SSSP silicon is ultrasoft. |
 | `smearing`, `degauss_ry`, `spin`, `moments` | QE smearing and width, collinear spin and initial magnetic moments in Bohr magnetons by element. For a magnetic metal, set smearing and a physically motivated initial moment. |
 | `path_spacing_inv_angstrom` | Approximate spacing along the seekpath route in the input cell’s reciprocal basis. |
-| `scissor_ev` | Positive rigid shift applied to the reported corrected gap and to optical transition energies. Plotted bands, the raw gap and DOS retain the unshifted energies. |
+| `scissor_ev` | Positive rigid shift applied to the reported corrected gap and to optical transition energies. Plotted bands, the raw gap, DOS and the DFPT static target retain the unshifted electronic structure. |
 | `optics_points`, `optics_max_ev`, `broadening_ev` | Number of samples, maximum photon energy and interband broadening for epsilon.x. |
 | `supercell`, `displacement_angstrom` | Three diagonal phonopy repeat counts and the finite displacement length. |

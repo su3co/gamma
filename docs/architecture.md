@@ -375,13 +375,16 @@ and the agent tools all show; a run's own files stay in its folder.
 For DFT the hub searches `GAMMA_QE_BIN`, the project interpreter’s program
 folders, gamma’s folder and PATH for `pw.x`. It checks the project Python
 and fallback interpreters for the helper and its dependencies. The runner
-uses the same QE folder for `dos.x` and `epsilon.x`. Set `GAMMA_QE_PREFIX`
+uses the same QE folder for `dos.x`, `ph.x` and `epsilon.x`. Set `GAMMA_QE_PREFIX`
 to a JSON array of executable and arguments, such as `["mpirun","-np","4"]`.
 For a container, use a prefix such as
 `["podman","run","--rm","-i","-v","{run}:/work","-w","/work","IMAGE"]`
 with a QE image exposing the requested programs. The runner substitutes
 the absolute run folder for `{run}`, stages the UPFs there and passes the
-solver input on stdin. The launcher and image select the execution device.
+solver input on stdin. `max_log_mb` limits each solver's combined stdout and
+stderr (default 200 MiB). At the limit the runner stops a flooding process
+and reports the first distinct error messages. The launcher and image
+select the execution device.
 
 ASE reads the cell and writes QE inputs. The runner reads SCF energies
 and forces with ASE, electronic eigenvalues from QE XML, and dielectric
@@ -391,6 +394,28 @@ inputs, outputs, restart data and `meta.json` stay in the run folder.
 `python -m gamma_dft fetch-sssp` installs the versioned PBE efficiency
 library under gamma’s data directory after checking the archive and
 individual UPFs against the published checksums. [SSSP archive](https://archive.materialscloud.org/records/rcyfm-68h65)
+
+For optics, the NSCF mesh has equal weights and no symmetry reduction.
+Optics and DFPT default to half-step shifts on all periodic sampling axes
+(in-plane for a slab). The ground state defaults to zero shift. A
+`k_shift` triplet overrides the automatic mesh shifts. The explicit band
+path retains its high-symmetry points. After checking occupations and the
+sampled gap, a separate SCF restart on the optical mesh supplies `ph.x`
+with the ground state for an electric-field perturbation at Γ
+(`epsil=.true.`, `trans=.false.`).
+
+The `optics` object in `meta.json` records the solver, method, mesh shift
+and raw finite-window f-sum ratio. This ratio is (2/π)∫ E ε₂(E) dE divided
+by the squared valence plasma energy from the electron count and cell volume
+in QE's XML, averaged over x, y and z. For insulators, the object also holds
+the clamped-ion tensor `eps_inf`, its mean `eps_inf_mean`, and the
+normalization factors. Each diagonal absorption curve is scaled so
+1 + (2/π)∫ ε₂(E)/E dE equals the corresponding DFPT component. The runner
+uses a principal-value Kramers–Kronig integral for ε₁, with a matched
+inverse-cube ε₂ tail above the last energy. The reported scalar scale
+factor is the ratio of mean static susceptibilities. `scale_xyz` gives
+the three factors actually applied. Metals and smeared occupations keep
+the native independent-particle response. Slab spectra include cell vacuum.
 
 `POST /api/p/{id}/studies/{name}/material` takes `material`, `min_nm`,
 `max_nm` and an optional `run`. The helper fits one or two passive Lorentz

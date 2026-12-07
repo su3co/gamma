@@ -183,7 +183,10 @@ where pip puts them, then next to gamma and on PATH; `GAMMA_ATOMSIM` and
 
 The DFT study engine runs Quantum ESPRESSO and phonopy in the project’s
 Python environment. Studies shows electronic and phonon bands, DOS,
-refractive index and extinction coefficient. **Use as material** fits the
+refractive index and extinction coefficient. For gapped materials with fixed
+occupations, the optical spectrum is normalized to the clamped-ion DFPT
+dielectric tensor. Studies reports the method, scale and raw f-sum ratio.
+**Use as material** fits the
 dielectric response over a wavelength range and saves it in `stack.toml`.
 
 ```sh
