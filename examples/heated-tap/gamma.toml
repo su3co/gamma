@@ -1,0 +1,26 @@
+[project]
+name = "Heater-trimmed optical tap"
+description = "Drive a resistive heater and measure how light divides between two coupled silicon guides."
+
+[layout]
+gds = "inputs/tap.gds"
+ports = "inputs/ports.json"
+pdk = "gdsfactory.gpdk"
+generator = "layout/tap.py"
+
+[[simulation]]
+name = "tap"
+spec = "inputs/tap.json"
+generator = "sims/tap_field.py"
+device = "cpu"
+description = "Planar effective-index pulse through the biased coupler, with flux monitors on both outputs."
+
+[simulation.preview]
+mesh_scale = 1.5
+run_time_scale = 1.0
+
+[[study]]
+name = "driver"
+engine = "electronsim"
+file = "studies/driver.cir"
+description = "DC bias sweep of the heater through the output resistance of its driver."

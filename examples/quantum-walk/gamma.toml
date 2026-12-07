@@ -1,0 +1,16 @@
+[project]
+name = "Three-rail photon walk"
+description = "Delay two photons at the first coupler, then follow the pair through a three-port interferometer."
+
+[layout]
+gds = "inputs/walk.gds"
+ports = "inputs/ports.json"
+generator = "layout/walk.py"
+
+[[circuit]]
+name = "arrival-delay"
+file = "circuits/arrival-delay.json"
+
+[[circuit]]
+name = "three-rail"
+file = "circuits/three-rail.json"

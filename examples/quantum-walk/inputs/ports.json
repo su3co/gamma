@@ -1,0 +1,68 @@
+[
+ {
+  "name": "in0",
+  "x": 0,
+  "y": 0,
+  "width": 0.45,
+  "orientation": 180,
+  "layer": [
+   1,
+   0
+  ]
+ },
+ {
+  "name": "out0",
+  "x": 79.1,
+  "y": 0,
+  "width": 0.45,
+  "orientation": 0,
+  "layer": [
+   1,
+   0
+  ]
+ },
+ {
+  "name": "in1",
+  "x": 0,
+  "y": 4,
+  "width": 0.45,
+  "orientation": 180,
+  "layer": [
+   1,
+   0
+  ]
+ },
+ {
+  "name": "out1",
+  "x": 79.1,
+  "y": 4,
+  "width": 0.45,
+  "orientation": 0,
+  "layer": [
+   1,
+   0
+  ]
+ },
+ {
+  "name": "in2",
+  "x": 0,
+  "y": 8,
+  "width": 0.45,
+  "orientation": 180,
+  "layer": [
+   1,
+   0
+  ]
+ },
+ {
+  "name": "out2",
+  "x": 79.1,
+  "y": 8,
+  "width": 0.45,
+  "orientation": 0,
+  "layer": [
+   1,
+   0
+  ]
+ }
+]

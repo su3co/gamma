@@ -1,0 +1,8 @@
+Resistive heater and voltage driver
+* V-command includes the unloaded driver gain. R-out includes both leads.
+Vcommand command 0 1.8
+Rout command pad 15
+Rheater pad 0 180
+.dc Vcommand 0 1.8 0.1
+.print dc v(pad) i(Vcommand)
+.end

@@ -1,0 +1,21 @@
+{
+  "format": "lightsim-quantum/1",
+  "circuit": {
+    "kind": "modes", "modes": 2,
+    "elements": [{"modes": [0, 1], "model": "beam_splitter", "cross": 0.5}]
+  },
+  "wavelength": 1.55e-6,
+  "tasks": [{
+    "id": "coincidences", "type": "hom",
+    "grid": {"span": 8e11, "points": 121},
+    "photons": [
+      {"mode": 0, "shape": "gaussian", "sigma": 3e10},
+      {"mode": 1, "shape": "gaussian", "sigma": 4e10, "delay": 0}
+    ]
+  }],
+  "sweep": [{
+    "pointer": "/tasks/0/photons/1/delay",
+    "values": [-2.4e-11, -1.8e-11, -1.2e-11, -8e-12, -4e-12, -2e-12, 0,
+               2e-12, 4e-12, 8e-12, 1.2e-11, 1.8e-11, 2.4e-11]
+  }]
+}
