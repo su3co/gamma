@@ -1,6 +1,6 @@
 [project]
 name = "Heater-trimmed optical tap"
-description = "Drive a resistive heater and measure how light divides between two coupled silicon guides."
+description = "Tune a coupler with a resistive heater."
 
 [layout]
 gds = "inputs/tap.gds"

@@ -1,6 +1,6 @@
 [project]
 name = "MMI splitter"
-description = "Launch a TE mode into a silicon splitter and compare the power in its two arms with 3-D FDTD."
+description = "Split a TE mode with 3-D FDTD."
 
 [python]
 interpreter = "python3"

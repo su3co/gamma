@@ -1,6 +1,6 @@
 [project]
 name = "MEMS gyroscope and its read-out"
-description = "Trace rotation from the silicon proof mass and its springs to the charge amplifiers on the read-out board."
+description = "Read rotation from a silicon proof mass."
 
 [python]
 interpreter = "python3"

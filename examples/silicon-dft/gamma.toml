@@ -1,6 +1,6 @@
 [project]
 name = "Silicon crystal and film"
-description = "Calculate silicon’s optical constants from its crystal and send a pulse through a film of the fitted material."
+description = "Fit a film’s optical index from DFT."
 
 [layout]
 gds = "layout/film.gds"

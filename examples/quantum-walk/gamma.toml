@@ -1,6 +1,6 @@
 [project]
 name = "Three-rail photon walk"
-description = "Delay two photons at the first coupler, then follow the pair through a three-port interferometer."
+description = "Count photon pairs across three outputs."
 
 [layout]
 gds = "inputs/walk.gds"
