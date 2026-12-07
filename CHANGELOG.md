@@ -5,6 +5,10 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+- Phone and tablet browsers show one project pane at a time. The header
+  selects the view, the bottom bar opens the object tree, inspector and
+  chat, and the layout and 3-D viewers support touch pan and pinch zoom.
+
 - Projects travel as one file, `.gm`: its files, the GDS and specs gamma
   generated, its history (every checkpoint) and, on request, the full
   results of its runs, with a table of contents of sizes and checksums.
