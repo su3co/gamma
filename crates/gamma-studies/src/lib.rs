@@ -9,6 +9,8 @@
 //!   (scalars and small tables), the fields as `.npy` and a VTK file.
 //! * **electronsim**: circuits. A study is a SPICE netlist with its
 //!   analyses; `electronsim FILE --json OUT` writes every table.
+//! * **dft**: crystal and slab studies in TOML. The gamma_dft helper runs
+//!   Quantum ESPRESSO and phonopy and saves spectra and scalars in `meta.json`.
 //!
 //! [`Engine::find`] looks for a program (an environment variable, next to
 //! gamma, then PATH), [`view`] says what a study file contains without

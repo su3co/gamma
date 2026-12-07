@@ -1600,3 +1600,113 @@ fn acp_agent_in_the_conversation() {
     assert!(log.contains("prompt 2 plain wait"), "{log}");
     assert_eq!(hub.get(&pp("/agent"))["session"], Value::Null);
 }
+
+/// The project Python has gamma-pic[dft]. The Si UPF is supplied by the test environment.
+#[test]
+fn dft_run_into_a_lightsim_medium() {
+    let Ok(py) = std::env::var("GAMMA_TEST_DFT_PYTHON") else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = make_project(dir.path());
+    let manifest = root.join("gamma.toml");
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&manifest)
+        .unwrap();
+    writeln!(file, "\n[python]\ninterpreter = {}\n[[study]]\nengine = \"dft\"\nname = \"crystal\"\nfile = \"si.toml\"",toml::Value::String(py)).unwrap();
+    std::fs::write(
+        root.join("si.toml"),
+        r#"
+calculations = ["bands","optics"]
+[structure]
+prototype = "diamond"
+element = "Si"
+a_angstrom = 5.43
+[settings]
+k_grid = [3,3,3]
+nbnd = 10
+ecutwfc_ry = 25
+pseudos = {Si = "Si.pbe-mt_fhi.UPF"}
+"#,
+    )
+    .unwrap();
+    let hub = start_hub(dir.path());
+    let id = hub.post("/api/open", json!({"path":root}))["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let path = |s: &str| format!("/api/p/{id}{s}");
+    assert_eq!(
+        hub.get(&path("/studies/crystal"))["view"]["recognised"],
+        true
+    );
+    let run = hub.post(&path("/studies/crystal/run"), json!({"device":"cpu"}));
+    assert_eq!(run["optics"], true);
+    let mut cli = Command::new(GAMMA);
+    cli.arg("-C").arg(&root).args([
+        "study",
+        "crystal",
+        "--material",
+        "si",
+        "--min-nm",
+        "1200",
+        "--max-nm",
+        "1800",
+        "--run-id",
+        run["run"].as_str().unwrap(),
+    ]);
+    for (k, v) in &hub.env {
+        cli.env(k, v);
+    }
+    let output = cli.output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stack = gamma_core::Stack::load(&root.join("stack.toml")).unwrap();
+    let model = stack.material("si").unwrap().dispersion.as_ref().unwrap();
+    assert_eq!(model.run, run["run"]);
+    assert!(model.rms_epsilon < 0.1);
+    let setup = hub.get(&path("/sims/wire/setup"));
+    assert!(
+        setup["media"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["name"] == "si" && m["dispersive"] == true)
+    );
+    let job = hub.post(&path("/sims/wire/run"), json!({"device":"cpu"}));
+    let job_path = format!("/api/jobs/{}", job["id"].as_str().unwrap());
+    let start = Instant::now();
+    loop {
+        let state = hub.get(&job_path);
+        if state["status"] == "done" {
+            break;
+        }
+        assert!(
+            state["status"] != "failed" && start.elapsed() < Duration::from_secs(90),
+            "{state}"
+        );
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    let runs = hub.get(&path("/runs?sim=wire"));
+    let spec: Value = serde_json::from_slice(
+        &std::fs::read(
+            root.join("results/wire")
+                .join(runs[0]["id"].as_str().unwrap())
+                .join("spec.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let medium = spec["media"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] == "si")
+        .unwrap();
+    assert_eq!(medium["poles"], json!(model.poles));
+    assert_eq!(medium["eps"], json!(vec![model.eps_inf; 3]));
+}

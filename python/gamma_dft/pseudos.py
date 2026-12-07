@@ -17,7 +17,11 @@ CHECKSUM = {"json": "3153c4b20fc90a44fba0236627525644", "tar.gz": "a58f1b3373f33
 
 
 def cache():
-    return Path(os.environ.get("GAMMA_DATA_DIR") or user_data_dir("gamma", appauthor=False)) / "pseudos" / FAMILY
+    return (
+        Path(os.environ.get("GAMMA_DATA_DIR") or user_data_dir("gamma", appauthor=False, roaming=True))
+        / "pseudos"
+        / FAMILY
+    )
 
 
 def digest(path, method="md5"):
@@ -35,7 +39,10 @@ def fetch():
         stage = Path(tmp)
         for ext, checksum in CHECKSUM.items():
             file = stage / f"{FAMILY}.{ext}"
-            with urllib.request.urlopen(f"{SOURCE}/{file.name}/content", timeout=120) as src, file.open("wb") as dst:
+            with (
+                urllib.request.urlopen(f"{SOURCE}/{file.name}/content", timeout=120) as src,
+                file.open("wb") as dst,
+            ):
                 shutil.copyfileobj(src, dst)
             if digest(file) != checksum:
                 raise ValueError(f"checksum mismatch for {file.name}")
@@ -73,8 +80,12 @@ def resolve(settings, base, symbols):
         for s, path in result.items():
             if digest(path) != catalog[s]["md5"]:
                 raise ValueError(f"checksum mismatch for {path.name}")
-        return result
+        cutoffs = {
+            key: max(catalog[symbol][field] for symbol in symbols)
+            for key, field in [("ecutwfc_ry", "cutoff_wfc"), ("ecutrho_ry", "cutoff_rho")]
+        }
+        return result, cutoffs
     if family != "local":
         raise ValueError(f"unknown pseudopotential family {family}")
     folder = base / os.environ.get("GAMMA_DFT_PSEUDO_DIR", settings.get("pseudo_dir", "."))
-    return {s: folder / settings["pseudos"][s] for s in symbols}
+    return {s: folder / settings["pseudos"][s] for s in symbols}, {}

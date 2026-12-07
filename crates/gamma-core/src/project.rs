@@ -126,11 +126,11 @@ pub struct CircuitCfg {
 
 /// A study run by another engine: a structure or MEMS device in atomsim (a
 /// JSON study file), or an electronic circuit in electronsim (a SPICE
-/// netlist with its analyses).
+/// netlist with its analyses), or a DFT material study (TOML).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct StudyCfg {
     pub name: String,
-    /// `atomsim` or `electronsim`.
+    /// `atomsim`, `electronsim` or `dft`.
     pub engine: String,
     /// The study file, relative to the project.
     pub file: String,

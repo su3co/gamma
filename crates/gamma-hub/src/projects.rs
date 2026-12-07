@@ -155,10 +155,9 @@ impl ProjectState {
         Ok(sim)
     }
 
-    /// The simulation file a run uses, as text. Specs are passed through as
-    /// written, so keys this gamma does not know (a newer lightsim's) reach the
-    /// worker; a preview the hub coarsens itself changes only `mesh` and
-    /// `run_time` of the original JSON.
+    /// The spec for setup and execution, including fitted media from the stack.
+    /// Keep unknown JSON keys for workers running a newer lightsim. A preview
+    /// coarsened here also replaces the mesh and run time.
     pub fn sim_text(&self, name: &str, preview: bool) -> Result<String> {
         let p = self.snapshot();
         let cfg = p.sim(name)?;

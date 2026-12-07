@@ -31,15 +31,28 @@ pub fn discover(folders: &[PathBuf], preferred: Option<&Path>) -> Option<Engine>
     let bin = std::env::var_os("GAMMA_QE_BIN").map(PathBuf::from);
     let exe = if cfg!(windows) { "pw.x.exe" } else { "pw.x" };
     let path = std::env::var_os("PATH");
-    let program = if !prefix.is_empty() {
-        bin.as_deref().unwrap_or(Path::new("")).join("pw.x")
+    // A container may supply the whole suite. An MPI launcher on the host
+    // can also use the QE installation beside the project interpreter.
+    let installed = bin
+        .iter()
+        .cloned()
+        .chain(folders.iter().cloned())
+        .chain(path.iter().flat_map(std::env::split_paths))
+        .flat_map(|d| [d.join(exe), d.join("pw.x")])
+        .find(|f| f.is_file());
+    let program = if prefix.is_empty() {
+        installed?
+    } else if let Some(dir) = bin {
+        dir.join("pw.x")
+    } else if prefix.iter().any(|a| {
+        matches!(
+            Path::new(a).file_stem().and_then(|x| x.to_str()),
+            Some("docker" | "podman")
+        )
+    }) {
+        PathBuf::from("pw.x")
     } else {
-        bin.iter()
-            .cloned()
-            .chain(folders.iter().cloned())
-            .chain(path.iter().flat_map(std::env::split_paths))
-            .flat_map(|d| [d.join(exe), d.join("pw.x")])
-            .find(|f| f.is_file())?
+        installed.unwrap_or_else(|| PathBuf::from("pw.x"))
     };
     Some(Engine {
         kind: Kind::Dft,
@@ -60,15 +73,14 @@ fn path_plot(title: &str, parts: &[Value]) -> Value {
     let mut ticks: Vec<Value> = vec![];
     let mut breaks = vec![];
     let mut offset = 0.;
-    for (i, p) in parts.iter().enumerate() {
+    for p in parts {
         let Some(distance) = numbers(&p["distance"]) else {
             continue;
         };
         let start = p["start"].as_str().unwrap_or("").replace("GAMMA", "Γ");
         let end = p["end"].as_str().unwrap_or("").replace("GAMMA", "Γ");
-        if i > 0 {
+        if let Some(previous) = ticks.last_mut() {
             breaks.push(x.len());
-            let previous = &mut ticks[i];
             let label = previous["label"].as_str().unwrap_or("");
             if label != start {
                 previous["label"] = json!(format!("{label}|{start}"));
@@ -112,6 +124,10 @@ pub fn summary(r: &Value) -> Summary {
         if let Some(v) = r[key].as_f64() {
             rows.push(json!([label, num(v)]));
         }
+    }
+    if let Some(nk) = numbers(&r["nk_1550_nm"]).filter(|v| v.len() == 2) {
+        rows.push(json!(["n at 1550 nm", num(nk[0])]));
+        rows.push(json!(["k at 1550 nm", num(nk[1])]));
     }
     for note in r["notes"].as_array().into_iter().flatten() {
         rows.push(json!(["", note]));
@@ -167,4 +183,25 @@ pub fn summary(r: &Value) -> Summary {
         );
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn silicon_run_yields_band_paths_optical_constants_and_gamma_modes() {
+        let meta = serde_json::from_str(include_str!("../tests/fixtures/silicon.json")).unwrap();
+        let summary = summary(&meta);
+        assert_eq!(summary.plots.len(), 4);
+        let bands = &summary.plots[0];
+        assert_eq!(bands["xticks"][0]["label"], "Γ");
+        assert_eq!(bands["xticks"][1]["label"], "X");
+        assert_eq!(bands["xticks"][2]["label"], "U|K");
+        assert_eq!(bands["breaks"], json!([2, 4]));
+        assert_eq!(bands["series"][0]["y"][0], meta["bands"][0]["values"][0][0]);
+        assert_eq!(summary.plots[3]["series"][1]["y"], meta["optics"]["k"]);
+        assert_eq!(summary.tables[1]["rows"][0][1], "indirect");
+        assert_eq!(summary.tables[2]["rows"][5][1], "15.395349");
+    }
 }

@@ -49,11 +49,20 @@ pub fn install(
     fit["study"] = json!(study);
     fit["run"] = json!(run);
     let model: Dispersion = serde_json::from_value(fit.clone())?;
-    let index = fit["index"]
-        .as_f64()
-        .context("fit has no reference index")?;
+    let index = fit["index"].as_f64();
 
     let mut doc: DocumentMut = text.parse()?;
+    if let Some(list) = doc.get_mut("material").filter(|v| v.is_array()) {
+        let tables = if list.as_array().is_some_and(|a| a.is_empty()) {
+            ArrayOfTables::new()
+        } else {
+            std::mem::take(list)
+                .into_array_of_tables()
+                .ok()
+                .context("expected an array of material tables")?
+        };
+        *list = Item::ArrayOfTables(tables);
+    }
     let tables = doc
         .entry("material")
         .or_insert(Item::ArrayOfTables(ArrayOfTables::new()))
@@ -75,12 +84,27 @@ pub fn install(
     for key in ["lightsim", "nk", "nk_file"] {
         t.remove(key);
     }
-    t["index"] = value(index);
-    t["dispersion"] = Item::Table(
+    if let Some(n) = index {
+        t["index"] = value(n);
+    } else {
+        t.remove("index");
+    }
+    t["dispersion"] = value(
         toml::to_string(&model)?
             .parse::<DocumentMut>()?
-            .into_table(),
+            .into_table()
+            .into_inline_table(),
     );
-    gamma_core::fsutil::atomic_write(stack_path, doc.to_string().as_bytes())?;
+    let updated = doc.to_string();
+    toml::from_str::<Stack>(&updated).context("validating fitted stack")?;
+    let current = match std::fs::read_to_string(stack_path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    if current != text {
+        bail!("stack changed during the fit, retry with the updated stack");
+    }
+    gamma_core::fsutil::atomic_write(stack_path, updated.as_bytes())?;
     Ok(json!({"material":name, "fit":fit}))
 }

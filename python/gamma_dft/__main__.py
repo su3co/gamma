@@ -24,7 +24,12 @@ def main():
     if args.action == "fetch-sssp":
         print(fetch())
     elif args.action == "fit":
-        print(json.dumps(fit(json.loads(args.meta.read_bytes()), args.low_nm, args.high_nm, args.reference_nm), allow_nan=False))
+        print(
+            json.dumps(
+                fit(json.loads(args.meta.read_bytes()), args.low_nm, args.high_nm, args.reference_nm),
+                allow_nan=False,
+            )
+        )
     else:
         result = run(args.file.resolve(), args.out.resolve())
         print(f"{result['formula']} · {result['energy_ev']:.6f} eV")

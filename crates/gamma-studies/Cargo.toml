@@ -1,6 +1,6 @@
 [package]
 name = "gamma-studies"
-description = "gamma: studies run by atomsim (structures, MEMS) and electronsim (circuits) through their command-line programs"
+description = "gamma: external studies of structures, electronic circuits and crystal materials"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

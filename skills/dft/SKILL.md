@@ -27,6 +27,5 @@ Compare optical constants against a measured reference where available. The
 independent-particle spectrum omits excitons and phonon-assisted absorption.
 Slab permittivity includes vacuum. The scalar fit uses the mean of the three
 diagonal dielectric components. With `study_material`, specify the finished
-run, stack material name and wavelength interval in nm including the stack
-wavelength. Inspect the returned RMS error in complex permittivity. Use that
+run, stack material name and wavelength interval in nm. Inspect the returned RMS error in complex permittivity. Use that
 name on the intended layer and rebuild any generated port profiles.

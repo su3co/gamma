@@ -670,13 +670,13 @@ Write a run's S-parameters to a file in the run's folder, in a format other tool
 
 ### `engines_list`
 
-Every solver gamma knows and the gamma.toml entry that runs it: lightsim FDTD ([[simulation]]), quantum light in circuits ([[circuit]]), atomsim for structures and MEMS and electronsim for electronic circuits ([[study]]). For each: what it simulates, whether gamma can run it, whether its program is installed here, and its version.
+Every solver gamma knows and the gamma.toml entry that runs it: lightsim FDTD ([[simulation]]), quantum light in circuits ([[circuit]]), atomsim for structures and MEMS, electronsim for electronic circuits and DFT for materials ([[study]]). For each: what it simulates, whether gamma can run it, whether its program is installed here, and its version.
 
 No parameters.
 
 ### `study_list`
 
-Studies of the project run by other engines: atomsim (structures and MEMS: a JSON study file) and electronsim (electronic circuits: a SPICE netlist with its analyses). For each: engine, file, whether the file exists, number of runs; and whether each engine is installed.
+Studies of the project run by other engines: atomsim (structures and MEMS: a JSON study file), electronsim (electronic circuits: a SPICE netlist) and DFT (a crystal or film in TOML). For each: engine, file, whether the file exists, number of runs; and whether each engine is installed.
 
 No parameters.
 
@@ -690,7 +690,7 @@ What one study contains, without running it. atomsim: study type and settings, g
 
 ### `study_run`
 
-Run a study with its engine (when installed) and wait for it; returns the run id and a summary of the results as tables and plots (atomsim: frequencies, masses, capacitances, bias sweeps; electronsim: operating point, sweeps, frequency responses in dB, transients, noise). Fields of an atomsim run are kept as .npy and VTK files in the run's folder.
+Run a study with its engine (when installed) and wait for it; returns the run id and a summary of the results as tables and plots (atomsim: frequencies, masses, capacitances, bias sweeps; electronsim: operating point, sweeps, frequency responses in dB, transients, noise. DFT: electronic bands, DOS, optics and phonons). Fields of an atomsim run are kept as .npy and VTK files in the run's folder.
 
 | Parameter | Type | Meaning |
 |---|---|---|
@@ -708,7 +708,7 @@ Results of a study's run (the latest by default), summarised as tables and plots
 
 ### `study_material`
 
-Fit a passive Lorentz medium to the mean diagonal dielectric response of a DFT run. Write the named material in the project stack and return the fit error. Existing materials with that name are updated. Include the stack wavelength in the interval.
+Fit a passive Lorentz medium to the mean diagonal dielectric response of a DFT run. Write the named material in the project stack and return the fit error. Existing materials with that name are updated. Wavelengths are in nm.
 
 | Parameter | Type | Meaning |
 |---|---|---|

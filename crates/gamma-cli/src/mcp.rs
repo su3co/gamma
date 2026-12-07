@@ -216,12 +216,12 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "engines_list",
-            description: "Every solver gamma knows and the gamma.toml entry that runs it: lightsim FDTD ([[simulation]]), quantum light in circuits ([[circuit]]), atomsim for structures and MEMS and electronsim for electronic circuits ([[study]]). For each: what it simulates, whether gamma can run it, whether its program is installed here, and its version.",
+            description: "Every solver gamma knows and the gamma.toml entry that runs it: lightsim FDTD ([[simulation]]), quantum light in circuits ([[circuit]]), atomsim for structures and MEMS, electronsim for electronic circuits and DFT for materials ([[study]]). For each: what it simulates, whether gamma can run it, whether its program is installed here, and its version.",
             schema: obj(json!({}), &[]),
         },
         Tool {
             name: "study_list",
-            description: "Studies of the project run by other engines: atomsim (structures and MEMS: a JSON study file) and electronsim (electronic circuits: a SPICE netlist with its analyses). For each: engine, file, whether the file exists, number of runs; and whether each engine is installed.",
+            description: "Studies of the project run by other engines: atomsim (structures and MEMS: a JSON study file), electronsim (electronic circuits: a SPICE netlist) and DFT (a crystal or film in TOML). For each: engine, file, whether the file exists, number of runs; and whether each engine is installed.",
             schema: obj(json!({}), &[]),
         },
         Tool {
@@ -231,7 +231,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "study_run",
-            description: "Run a study with its engine (when installed) and wait for it; returns the run id and a summary of the results as tables and plots (atomsim: frequencies, masses, capacitances, bias sweeps; electronsim: operating point, sweeps, frequency responses in dB, transients, noise). Fields of an atomsim run are kept as .npy and VTK files in the run's folder.",
+            description: "Run a study with its engine (when installed) and wait for it; returns the run id and a summary of the results as tables and plots (atomsim: frequencies, masses, capacitances, bias sweeps; electronsim: operating point, sweeps, frequency responses in dB, transients, noise. DFT: electronic bands, DOS, optics and phonons). Fields of an atomsim run are kept as .npy and VTK files in the run's folder.",
             schema: obj(
                 json!({"name": s("study name"), "device": s("device of an atomsim run: cpu, cuda:0, vulkan:0, metal:0 or auto (default: the study's own)")}),
                 &["name"],
@@ -247,7 +247,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "study_material",
-            description: "Fit a passive Lorentz medium to the mean diagonal dielectric response of a DFT run. Write the named material in the project stack and return the fit error. Existing materials with that name are updated. Include the stack wavelength in the interval.",
+            description: "Fit a passive Lorentz medium to the mean diagonal dielectric response of a DFT run. Write the named material in the project stack and return the fit error. Existing materials with that name are updated. Wavelengths are in nm.",
             schema: obj(
                 json!({"name":s("DFT study"),"material":s("stack material name"),"min_nm":n("shortest fit wavelength in nm"),"max_nm":n("longest fit wavelength in nm"),"run":s("finished run id, defaults to the latest")}),
                 &["name", "material", "min_nm", "max_nm"],
@@ -740,7 +740,7 @@ pub fn serve(project: Option<PathBuf>) -> Result<()> {
                 "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL),
                 "capabilities": {"tools": {"listChanged": false}},
                 "serverInfo": {"name": "gamma", "version": gamma_core::VERSION},
-                "instructions": "gamma: tools for designing, simulating and testing photonic integrated circuits in the open project, with studies of their structures and MEMS (atomsim) and of their electronics (electronsim). The person watches the viewers update as you work."
+                "instructions": "gamma: tools for designing, simulating and testing photonic integrated circuits in the open project, with studies of their structures and MEMS (atomsim) their electronics (electronsim) and their materials (DFT). The person watches the viewers update as you work."
             })),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(
