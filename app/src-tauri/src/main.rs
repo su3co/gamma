@@ -64,6 +64,34 @@ fn mark_healthy() -> Result<(), String> {
     update::mark_healthy().map_err(|e| format!("{e:#}"))
 }
 
+/// The window opens at its configured size where the screen has room for it,
+/// and on a smaller screen (1366 x 768, 1280 x 800) at most of the screen's
+/// free area, centred: it opened partly off such a screen.
+fn fit_to_screen(w: &tauri::WebviewWindow) {
+    let monitor = match w.current_monitor() {
+        Ok(Some(m)) => m,
+        _ => match w.primary_monitor() {
+            Ok(Some(m)) => m,
+            _ => return,
+        },
+    };
+    let scale = monitor.scale_factor();
+    let area = monitor.work_area();
+    let (aw, ah) = (
+        area.size.width as f64 / scale,
+        area.size.height as f64 / scale,
+    );
+    let Ok(size) = w.outer_size() else { return };
+    let (ww, wh) = (size.width as f64 / scale, size.height as f64 / scale);
+    if ww > aw || wh > ah {
+        let _ = w.set_size(tauri::LogicalSize::new(
+            ww.min(0.95 * aw),
+            wh.min(0.95 * ah),
+        ));
+        let _ = w.center();
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let headless = update::headless_command(&args);
@@ -93,7 +121,9 @@ fn main() {
                     .first()
                     .cloned()
                     .expect("window config");
-                tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?.build()?;
+                let window =
+                    tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?.build()?;
+                fit_to_screen(&window);
             }
             Ok(())
         })

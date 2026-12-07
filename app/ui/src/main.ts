@@ -40,7 +40,7 @@ function fatal(title: string, text: string) {
 }
 
 function startScreen(info: any) {
-  const path = el("input", { type: "text", placeholder: "/path/to/project", style: { width: "min(460px, 80vw)", background: "var(--ground-2)", border: "1px solid var(--rule)", padding: "8px 10px", borderRadius: "3px", font: "13px var(--mono)" } }) as HTMLInputElement;
+  const path = el("input", { type: "text", placeholder: navigator.userAgent.includes("Windows") ? "C:\\path\\to\\project" : "/path/to/project", style: { width: "min(460px, 80vw)", background: "var(--ground-2)", border: "1px solid var(--rule)", padding: "8px 10px", borderRadius: "3px", font: "13px var(--mono)" } }) as HTMLInputElement;
   const open = async (p: string) => {
     try { const pr = await store.hub.post("/api/open", { path: p }); await openProject(pr, info); }
     catch (e: any) { toast(e.message, "err", 8000); }

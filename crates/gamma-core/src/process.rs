@@ -67,7 +67,7 @@ mod win {
     const STD_HANDLES: [u32; 3] = [-10i32 as u32, -11i32 as u32, -12i32 as u32];
 
     #[link(name = "kernel32")]
-    extern "system" {
+    unsafe extern "system" {
         fn GetConsoleWindow() -> isize;
         fn GetStdHandle(which: u32) -> isize;
         fn GetHandleInformation(handle: isize, flags: *mut u32) -> i32;
