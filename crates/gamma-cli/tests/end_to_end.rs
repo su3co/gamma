@@ -1887,3 +1887,64 @@ fn hub_behind_a_proxy() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+#[test]
+fn bundled_examples_open_as_independent_projects() {
+    let tmp = tempfile::tempdir().unwrap();
+    let projects = tmp.path().join("projects");
+    let config = tmp.path().join("cfg");
+    std::fs::create_dir(&config).unwrap();
+    let cfg = gamma_hub::config::UserConfig {
+        projects: Some(projects.clone()),
+        ..Default::default()
+    };
+    std::fs::write(config.join("config.toml"), toml::to_string(&cfg).unwrap()).unwrap();
+    let hub = start_hub(tmp.path());
+
+    let rows = hub.get("/api/examples");
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    for row in rows {
+        let name = row["name"].as_str().unwrap();
+        let preview = hub.bytes(row["picture"].as_str().unwrap());
+        assert!(preview.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(!row["description"].as_str().unwrap().is_empty());
+        assert!(!row["engines"].as_array().unwrap().is_empty());
+        for engine in row["engines"].as_array().unwrap() {
+            assert!(engine["installed"].is_boolean());
+        }
+        let p = hub.post(&format!("/api/examples/{name}/open"), json!({}));
+        let id = p["id"].as_str().unwrap();
+        assert_eq!(p["autobuild"], true);
+        assert!(p["imported"].is_null());
+        assert_eq!(p["name"], row["title"]);
+        let copy = Path::new(p["root"].as_str().unwrap());
+        assert_eq!(copy, dunce::canonicalize(projects.join(name)).unwrap());
+        assert!(copy.join("README.md").is_file());
+        assert!(!copy.join("results").exists());
+        assert_eq!(gamma_hub::git::list(copy).unwrap().len(), 1);
+        let layout = hub.get(&format!("/api/p/{id}/layout"));
+        assert!(layout["layout"]["polygons"].as_u64().unwrap() > 0);
+        for sim in p["manifest"]["simulation"].as_array().into_iter().flatten() {
+            let sim = sim["name"].as_str().unwrap();
+            assert!(
+                hub.get(&format!("/api/p/{id}/sims/{sim}/setup"))["grid"]["cells"]
+                    .as_u64()
+                    .unwrap()
+                    > 0
+            );
+        }
+    }
+    let name = "quantum-walk";
+    let original = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples")
+        .join(name)
+        .join("README.md");
+    let notes = std::fs::read(&original).unwrap();
+    std::fs::write(projects.join(name).join("README.md"), "My experiment").unwrap();
+    let second = hub.post("/api/examples/quantum-walk/open", json!({}));
+    let second = Path::new(second["root"].as_str().unwrap());
+    assert_eq!(second.file_name().unwrap(), "quantum-walk-2");
+    assert_eq!(std::fs::read(second.join("README.md")).unwrap(), notes);
+    assert_eq!(std::fs::read(original).unwrap(), notes);
+}

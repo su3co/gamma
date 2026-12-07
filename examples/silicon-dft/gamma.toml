@@ -1,5 +1,10 @@
 [project]
 name = "Silicon crystal and film"
+description = "Fit a film’s optical index from DFT."
+
+[layout]
+gds = "layout/film.gds"
+generator = "layout/film.py"
 
 [[study]]
 name = "silicon"

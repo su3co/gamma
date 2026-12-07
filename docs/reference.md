@@ -112,6 +112,26 @@ gamma open [<DIR>]
 |---|---|
 | `<DIR>` | Project folder (default: the current folder) |
 
+### `gamma examples`
+
+List bundled example projects or open an editable copy
+
+```text
+gamma examples <COMMAND>
+```
+
+#### `gamma examples open`
+
+Open a fresh copy in the projects folder
+
+```text
+gamma examples open <NAME>
+```
+
+| Argument | Meaning |
+|---|---|
+| `<NAME>` |  |
+
 ### `gamma info`
 
 Project overview
@@ -467,7 +487,21 @@ gamma stop
 
 ## MCP tools
 
-`gamma mcp` serves 52 tools to an agent over standard input and output (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it makes them. Lengths are in µm unless a description says otherwise.
+`gamma mcp` serves 54 tools to an agent over standard input and output (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it makes them. Lengths are in µm unless a description says otherwise.
+
+### `examples_list`
+
+List bundled examples with their descriptions, picture URLs and installed engines.
+
+No parameters.
+
+### `example_open`
+
+Open a fresh editable copy of a bundled example in the projects folder. Subsequent tools in this session work in the copy.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `name` | string, required | example name from examples_list |
 
 ### `project_info`
 

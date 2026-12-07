@@ -21,6 +21,7 @@ pub struct Inner {
     pub worker: PathBuf,
     /// Folder of the built interface served to browsers, if any.
     pub ui_dir: Option<PathBuf>,
+    pub examples_dir: Option<PathBuf>,
     pub started: std::time::Instant,
     pub agents: crate::agent::Agents,
     pub devices: Vec<gamma_sim::devices::DeviceInfo>,
@@ -48,7 +49,12 @@ fn throughput_path() -> PathBuf {
 }
 
 impl Hub {
-    pub fn new(token: String, worker: PathBuf, ui_dir: Option<PathBuf>) -> Hub {
+    pub fn new(
+        token: String,
+        worker: PathBuf,
+        ui_dir: Option<PathBuf>,
+        examples_dir: Option<PathBuf>,
+    ) -> Hub {
         let tp: HashMap<String, f64> = std::fs::read_to_string(throughput_path())
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
@@ -62,6 +68,7 @@ impl Hub {
             config: Mutex::new(UserConfig::load()),
             worker,
             ui_dir,
+            examples_dir,
             started: std::time::Instant::now(),
             agents: crate::agent::Agents::default(),
             devices: gamma_sim::devices::local_devices(),

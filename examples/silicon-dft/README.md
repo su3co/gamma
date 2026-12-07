@@ -2,11 +2,20 @@
 
 This project measures the electronic bands, density of states, clamped-ion dielectric tensor, optical constants and phonon bands of diamond silicon. A second study constructs an ideal, unpassivated (001) slab. The FDTD example sends a pulse through 220 nm of the material named `silicon` and records the flux behind it.
 
-Install Quantum ESPRESSO with `pw.x`, `ph.x`, `dos.x` and `epsilon.x` in one folder. The example was tested with the conda-forge `qe=7.6` package. From the repository root, install the helper in the Python environment used by gamma. Fetch the single norm-conserving PBE pseudopotential from Quantum ESPRESSO and verify its pinned SHA-256 with the example script.
+Start in **Set-up** with `film-pulse` and select a plane through the film
+normal. The pulse runs on gamma's included lightsim CPU engine with the
+reference silicon already in the stack. The ready-made GDS shows the film
+footprint. The material studies and Notes open before Quantum ESPRESSO or
+the DFT Python helper are installed. Studies identifies missing dependencies.
+
+Allow a few minutes on a laptop CPU for each QE study, and a few seconds
+for the pulse. A serial CPU run with the example settings took about
+69 s for bulk silicon and 68 s for the film. Fetch the UPF in your project
+copy before running either study.
+
+Install Quantum ESPRESSO with `pw.x`, `ph.x`, `dos.x` and `epsilon.x` in one folder. The example was tested with the conda-forge `qe=7.6` package. Install the helper in the Python environment used by gamma. From the gamma source root, run `python -m pip install "./python[dft]"`. Then, **in your project copy**, fetch the norm-conserving PBE pseudopotential and run the studies. The fetch script verifies the pinned SHA-256.
 
 ```sh
-python -m pip install "./python[dft]"
-cd examples/silicon-dft
 python fetch_pseudo.py
 gamma study silicon --run
 gamma study film --run

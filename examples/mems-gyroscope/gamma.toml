@@ -1,9 +1,13 @@
 [project]
 name = "MEMS gyroscope and its read-out"
-description = "A vibratory rate gyroscope: the silicon structure in atomsim (modes, Coriolis coupling, electrode capacitances) and its board read-out in electronsim (charge amplifiers, traces, noise)."
+description = "Read rotation from a silicon proof mass."
 
 [python]
 interpreter = "python3"
+
+[layout]
+gds = "layout/structure.gds"
+generator = "layout/structure.py"
 
 [[study]]
 name = "structure"

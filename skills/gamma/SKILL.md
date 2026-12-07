@@ -1,6 +1,6 @@
 ---
 name: gamma
-description: Work in a gamma photonic-circuit project through gamma's MCP tools — inspect layout and stack, build, set up and run lightsim simulations locally or on GPU servers, read results, check, render views, checkpoint. Use whenever the working folder has a gamma.toml.
+description: Work in a gamma photonic-circuit project through gamma's MCP tools — inspect layout and stack, build, set up and run lightsim simulations locally or on GPU servers, read results, check, render views, checkpoint. Use in a folder with gamma.toml or when opening a bundled gamma example.
 ---
 
 # Working in a gamma project
@@ -8,6 +8,14 @@ description: Work in a gamma photonic-circuit project through gamma's MCP tools 
 A gamma project is a folder with `gamma.toml`. The person watches the layout,
 3-D, set-up, run and results views update while you work, so act through the
 project's files and gamma's tools, and look at what you made.
+
+## Open an example
+
+When the person wants to try a design, call `examples_list` for its name,
+description and engine availability. Call `example_open` with the selected
+name, even from outside a project. Tell the person where the copy was
+created. Further tools in this session use that copy. Read its README
+for the first experiment and expected results.
 
 ## The loop
 

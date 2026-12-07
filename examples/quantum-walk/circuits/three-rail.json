@@ -1,0 +1,16 @@
+{
+  "format": "lightsim-quantum/1",
+  "circuit": {
+    "kind": "modes", "modes": 3,
+    "elements": [
+      {"modes": [0, 1], "model": "beam_splitter", "cross": 0.5},
+      {"modes": [1, 2], "model": "beam_splitter", "cross": 0.28},
+      {"modes": [0, 1], "model": "beam_splitter", "cross": 0.64}
+    ]
+  },
+  "wavelength": 1.55e-6,
+  "tasks": [
+    {"id": "port-powers", "type": "transfer"},
+    {"id": "pair-counts", "type": "distribution", "input": [1, 1, 0]}
+  ]
+}

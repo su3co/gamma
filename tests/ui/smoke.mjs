@@ -123,6 +123,17 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || 
 const errors = [];
 const timings = [];
 let failed = false;
+async function checkExampleCards(page) {
+  await page.waitForFunction(() => {
+    const pictures = [...document.querySelectorAll(".example-card img")];
+    return pictures.length === 5 && pictures.every((img) => img.complete && img.naturalWidth === 640);
+  });
+  const titles = await page.locator(".example-card strong").allTextContents();
+  for (const title of ["MMI splitter", "MEMS gyroscope and its read-out", "Silicon crystal and film", "Three-rail photon walk", "Heater-trimmed optical tap"]) {
+    if (!titles.includes(title)) throw new Error(`Missing example card for ${title}`);
+  }
+}
+
 for (const theme of ["dark", "light"]) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
   page.on("console", (m) => { if (m.type() === "error") errors.push(`${theme}: ${m.text()}`); });
@@ -287,10 +298,12 @@ for (const theme of ["dark", "light"]) {
   const start = await page.waitForSelector(".start input", { timeout: 10000 }).catch(() => null);
   if (!start) { failed = true; console.log(`FAIL ${theme}: the app's name does not lead to the start page`); }
   else {
-    await start.fill(project);
-    await page.click(".start >> text=Open");
-    const back = await page.waitForSelector("nav.tree .row", { timeout: 15000 }).catch(() => null);
-    if (!back) { failed = true; console.log(`FAIL ${theme}: the project does not open again from the start page`); }
+    await checkExampleCards(page);
+    await page.screenshot({ path: join(out, `examples-${theme}.png`) });
+    await page.locator(".example-card", { hasText: "Three-rail photon walk" }).click();
+    await page.locator("header.top .project-name").filter({ hasText: "Three-rail photon walk" }).waitFor();
+    const copy = await page.locator("header.top .name").getAttribute("title");
+    if (!copy.startsWith(join(work, "projects", "quantum-walk"))) throw new Error(`Unexpected example folder ${copy}`);
   }
   await page.close();
 }
@@ -379,7 +392,13 @@ async function phoneViews(theme, width, height) {
     await page.goto(`${base}/?token=${info.token}`);
     await page.locator(".start input[type=text]").waitFor();
     await page.evaluate(() => document.fonts.ready);
+    await checkExampleCards(page);
     await snapshot("start");
+    if (width === 390 && theme === "dark") {
+      await page.locator(".example-card", { hasText: "Heater-trimmed optical tap" }).tap();
+      await page.locator("header .project-name").filter({ hasText: "Heater-trimmed optical tap" }).waitFor();
+      await page.locator("header .app").tap();
+    }
     await page.getByRole("button", { name: project, exact: true }).tap();
     const picker = page.getByRole("combobox", { name: "Project view" });
     await page.locator("#layout-meta").filter({ hasText: "polygons" }).waitFor();

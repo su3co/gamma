@@ -54,7 +54,8 @@
       "binaries/gamma"
     ],
     "resources": {
-      "../ui/dist/": "ui/"
+      "../ui/dist/": "ui/",
+      "bundled-examples/": "examples/"
     },
     "macOS": {
       "minimumSystemVersion": "13.0",

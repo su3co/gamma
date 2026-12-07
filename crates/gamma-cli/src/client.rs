@@ -167,3 +167,8 @@ pub fn enc(s: &str) -> String {
     }
     o
 }
+
+/// Encode one URL path segment, including slashes.
+pub fn enc_segment(s: &str) -> String {
+    enc(s).replace('/', "%2F")
+}
