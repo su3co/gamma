@@ -115,6 +115,16 @@ for (const theme of ["dark", "light"]) {
     });
     if (over.length) { failed = true; console.log(`FAIL ${theme} ${name} at 1280 px: a column ends ${over.join(", ")} px past the window`); }
   }
+  // the app's name in the header leads back to the start page, from which a project opens again
+  await page.click("header.top .name .app");
+  const start = await page.waitForSelector(".start input", { timeout: 10000 }).catch(() => null);
+  if (!start) { failed = true; console.log(`FAIL ${theme}: the app's name does not lead to the start page`); }
+  else {
+    await start.fill(project);
+    await page.click(".start >> text=Open");
+    const back = await page.waitForSelector("nav.tree .row", { timeout: 15000 }).catch(() => null);
+    if (!back) { failed = true; console.log(`FAIL ${theme}: the project does not open again from the start page`); }
+  }
   await page.close();
 }
 await browser.close();

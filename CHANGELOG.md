@@ -22,6 +22,10 @@ section is copied into the update feed and the release notes.
     and said it had); it reports a hub it could not stop.
   - Claude Code and Codex are found when installed as `claude.cmd` or
     `codex.exe`.
+- The app's name in the header, or "Open another project" among the
+  commands, leads back to the start page (open a folder, create a project,
+  recent projects): the window reopened the last project every time, with no
+  way to open another.
 - The window opens no larger than the screen it opens on: at 1440 x 900 it
   ran off a 1366 x 768 or 1280 x 800 screen. The panels of the window fit at
   1280 px wide (with Windows' fonts and controls the agent panel ran past

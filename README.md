@@ -62,9 +62,10 @@ same tools you use, and every view follows its edits as it makes them.
 ## Status
 
 Early: version 0.1.0, not yet released as binaries. It builds and is tested
-on macOS (Apple silicon) and Linux (x86_64 and aarch64), and it builds and
-passes its tests on Windows (x86_64) in CI; the Windows installer is
-configured but untested. For now, build gamma from source.
+on macOS (Apple silicon) and Linux (x86_64 and aarch64), and on Windows
+(x86_64): the workspace passes its tests there in CI, and the installer, the
+command line and the desktop app have been run on Windows 11 (simulations on
+the CPU; not yet on a Windows GPU). For now, build gamma from source.
 
 ## Build from source
 

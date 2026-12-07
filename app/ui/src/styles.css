@@ -47,7 +47,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* top bar: the project name and plain text navigation */
 header.top { display: flex; align-items: center; gap: 28px; padding: 0 18px; border-bottom: 1px solid var(--rule); min-width: 0; }
 header.top .name { font-weight: 800; font-size: 17px; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 26ch; }
-header.top .name .app { color: var(--ink-3); font-weight: 600; margin-right: 10px; }
+header.top .name .app { color: var(--ink-3); font: inherit; font-weight: 600; margin-right: 10px; }
 nav.tabs { display: flex; gap: 22px; height: 100%; }
 nav.tabs a { display: flex; align-items: center; height: 100%; color: var(--ink-3); text-decoration: none; font-weight: 600; font-size: 14px; border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
 nav.tabs a:hover { color: var(--ink-2); }

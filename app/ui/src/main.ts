@@ -35,6 +35,14 @@ async function boot() {
   await openProject(project, info);
 }
 
+// Back to the start page (open a folder, create a project, recent projects): the window and
+// browser tab otherwise reopen the last project every time.
+function switchProject() {
+  sessionStorage.removeItem("gamma-project");
+  localStorage.removeItem("gamma-last-project");
+  location.replace(location.pathname);
+}
+
 function fatal(title: string, text: string) {
   return el("div", { class: "empty-view", style: { gridRow: "1 / -1" } }, el("div", {}, el("h2", {}, title), el("p", {}, text)));
 }
@@ -70,7 +78,7 @@ async function openProject(project: any, hubInfo: any) {
   const themeBtn = el("button", { class: "link opt", onclick: () => store.setTheme(store.theme === "dark" ? "light" : "dark") }, store.theme === "dark" ? "Light" : "Dark");
   store.on("theme", () => (themeBtn.textContent = store.theme === "dark" ? "Light" : "Dark"));
   const header = el("header", { class: "top" },
-    el("div", { class: "name", title: project.root }, el("span", { class: "app" }, "gamma"), project.name),
+    el("div", { class: "name", title: project.root }, el("button", { class: "link app", title: "Open another project", onclick: switchProject }, "gamma"), project.name),
     nav, el("div", { class: "spacer" }),
     el("div", { class: "links" },
       el("button", { class: "link opt", onclick: () => palette(), title: "Commands (⌘K / Ctrl-K)" }, "Commands"),
@@ -154,6 +162,7 @@ function palette() {
     ["Ask the agent", "/", () => (document.querySelector(".agent textarea") as HTMLElement)?.focus()],
     ["Clear selection", "Esc", () => store.select(null)],
     ["Settings", "", () => openSettings(null)],
+    ["Open another project", "", switchProject],
     ...store.sims.map((s) => [`Run ${s.name} on the CPU`, "", () => store.hub.post(store.p(`/sims/${encodeURIComponent(s.name)}/run`), { device: "cpu" }).then(() => store.setTab("run")).catch((e) => toast(e.message, "err"))] as [string, string, () => void]),
   ];
   const input = el("input", { placeholder: "Type a command", "aria-label": "Command" }) as HTMLInputElement;
