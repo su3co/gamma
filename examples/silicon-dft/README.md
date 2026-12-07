@@ -13,11 +13,9 @@ for the pulse. A serial CPU run with the example settings took about
 69 s for bulk silicon and 68 s for the film. Fetch the UPF in your project
 copy before running either study.
 
-Install Quantum ESPRESSO with `pw.x`, `ph.x`, `dos.x` and `epsilon.x` in one folder. The example was tested with the conda-forge `qe=7.6` package. From the repository root, install the helper in the Python environment used by gamma. Fetch the single norm-conserving PBE pseudopotential from Quantum ESPRESSO and verify its pinned SHA-256 with the example script.
+Install Quantum ESPRESSO with `pw.x`, `ph.x`, `dos.x` and `epsilon.x` in one folder. The example was tested with the conda-forge `qe=7.6` package. Install the helper in the Python environment used by gamma. From the gamma source root, run `python -m pip install "./python[dft]"`. Then, **in your project copy**, fetch the norm-conserving PBE pseudopotential and run the studies. The fetch script verifies the pinned SHA-256.
 
 ```sh
-python -m pip install "./python[dft]"
-cd examples/silicon-dft
 python fetch_pseudo.py
 gamma study silicon --run
 gamma study film --run
