@@ -4,6 +4,7 @@ node_modules/
 /app/ui/dist/
 /app/src-tauri/gen/
 /app/src-tauri/binaries/
+/app/src-tauri/bundled-examples/
 /dist/
 *.pyc
 __pycache__/

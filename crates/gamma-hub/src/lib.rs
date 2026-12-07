@@ -14,6 +14,7 @@ pub mod config;
 mod dft;
 pub mod discovery;
 pub mod events;
+mod examples;
 pub mod films;
 pub mod git;
 pub mod jobs;

@@ -2,7 +2,7 @@
 //! on standard input and output (JSON-RPC 2.0, one message per line). Every
 //! tool forwards to the hub, so the person sees the agent's actions live.
 
-use crate::client::{Client, enc};
+use crate::client::{Client, enc, enc_segment};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -34,6 +34,19 @@ fn tools() -> Vec<Tool> {
     let n = |d: &str| json!({"type": "number", "description": d});
     let b = |d: &str| json!({"type": "boolean", "description": d});
     vec![
+        Tool {
+            name: "examples_list",
+            description: "List bundled examples with their descriptions, picture URLs and installed engines.",
+            schema: obj(json!({}), &[]),
+        },
+        Tool {
+            name: "example_open",
+            description: "Open a fresh editable copy of a bundled example in the projects folder. Subsequent tools in this session work in the copy.",
+            schema: obj(
+                json!({"name": s("example name from examples_list")}),
+                &["name"],
+            ),
+        },
         Tool {
             name: "project_info",
             description: "Overview of the open gamma project: manifest, layout summary (cells, layers, ports, size), simulations, latest runs, circuits, checkpoints and what the person has selected.",
@@ -387,7 +400,7 @@ mod tool_list_tests {
     #[test]
     fn every_handled_tool_is_listed() {
         let src = include_str!("mcp.rs");
-        let body = &src[src.find("fn call(&self").unwrap()
+        let body = &src[src.find("\n    fn call(&mut self").unwrap()
             ..src.find("other => bail!(\"unknown tool").unwrap()];
         let mut handled: Vec<&str> = body
             .lines()
@@ -418,8 +431,44 @@ fn jtext(v: &Value) -> Value {
 
 struct Server {
     client: Client,
-    project: String,
-    root: PathBuf,
+    project: Option<(String, PathBuf)>,
+}
+
+impl Server {
+    fn call(&mut self, name: &str, args: &Value) -> Result<Value> {
+        match name {
+            "examples_list" => return Ok(jtext(&self.client.get("/api/examples")?)),
+            "example_open" => {
+                let name = args["name"].as_str().context("name required")?;
+                let v = self.client.post(
+                    &format!("/api/examples/{}/open", enc_segment(name)),
+                    json!({}),
+                )?;
+                self.project = Some((
+                    v["id"].as_str().context("missing project id")?.to_string(),
+                    PathBuf::from(v["root"].as_str().context("missing project root")?),
+                ));
+                return Ok(jtext(&v));
+            }
+            _ => {}
+        }
+        let (project, root) = self
+            .project
+            .as_ref()
+            .context("open an example with example_open or start gamma mcp in a project")?;
+        ProjectTools {
+            client: &self.client,
+            project,
+            root,
+        }
+        .call(name, args)
+    }
+}
+
+struct ProjectTools<'a> {
+    client: &'a Client,
+    project: &'a str,
+    root: &'a std::path::Path,
 }
 
 fn q(args: &Value, keys: &[&str]) -> String {
@@ -444,7 +493,7 @@ fn q(args: &Value, keys: &[&str]) -> String {
     parts.join("&")
 }
 
-impl Server {
+impl ProjectTools<'_> {
     fn p(&self, rest: &str) -> String {
         format!("/api/p/{}{rest}", self.project)
     }
@@ -486,7 +535,7 @@ impl Server {
     }
 
     fn call(&self, name: &str, args: &Value) -> Result<Value> {
-        let c = &self.client;
+        let c = self.client;
         Ok(match name {
             "project_info" => {
                 let info = c.get(&self.p(""))?;
@@ -734,14 +783,19 @@ pub fn serve(project: Option<PathBuf>) -> Result<()> {
     let session = std::env::var("GAMMA_AGENT_SESSION")
         .unwrap_or_else(|_| format!("mcp-{:04x}", rand::random::<u16>()));
     let client = Client::connect(&format!("agent:{session}"))?;
-    let dir = project.unwrap_or(std::env::current_dir()?);
-    let root = gamma_core::Project::discover(&dir)?.root;
-    let id = client.open(&root)?;
-    let server = Server {
-        client,
-        project: id,
-        root,
-    };
+    let dir = std::env::current_dir()?;
+    let dir = project.or_else(|| {
+        dir.ancestors()
+            .any(|p| p.join(gamma_core::project::MANIFEST).is_file())
+            .then_some(dir)
+    });
+    let project = dir
+        .map(|dir| -> Result<_> {
+            let root = gamma_core::Project::discover(&dir)?.root;
+            Ok((client.open(&root)?, root))
+        })
+        .transpose()?;
+    let mut server = Server { client, project };
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
     for line in stdin.lock().lines() {

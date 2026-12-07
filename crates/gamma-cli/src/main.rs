@@ -9,7 +9,7 @@ mod worker;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use client::{Client, enc};
+use client::{Client, enc, enc_segment};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -103,6 +103,11 @@ enum Cmd {
     Open {
         /// Project folder (default: the current folder)
         dir: Option<PathBuf>,
+    },
+    /// List bundled example projects or open an editable copy
+    Examples {
+        #[command(subcommand)]
+        cmd: Option<ExampleCmd>,
     },
     /// Project overview
     Info,
@@ -297,6 +302,12 @@ enum Cmd {
     },
     /// Stop the hub
     Stop,
+}
+
+#[derive(Subcommand)]
+enum ExampleCmd {
+    /// Open a fresh copy in the projects folder
+    Open { name: String },
 }
 
 #[derive(Subcommand)]
@@ -614,18 +625,32 @@ fn find_ui_dir(explicit: Option<PathBuf>) -> Option<PathBuf> {
     if let Some(d) = explicit.or_else(|| std::env::var_os("GAMMA_UI_DIR").map(PathBuf::from)) {
         return Some(d);
     }
+    find_resources("ui", "app/ui/dist", "index.html")
+}
+
+fn find_resources(folder: &str, source: &str, marker: &str) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
-    // a source checkout first (the build also copies the interface next to
-    // the binary, where it may be older), then the installed locations
-    let cands = [
-        dir.join("../../app/ui/dist"),
-        dir.join("ui"),
-        dir.join("../share/gamma/ui"),
-        dir.join("../Resources/ui"),
-        dir.join("../lib/gamma/ui"),
-    ];
-    cands.into_iter().find(|c| c.join("index.html").is_file())
+    // Prefer source resources for a checkout build. Installed applications
+    // resolve resources relative to the executable, independent of the cwd.
+    let checkout = dir
+        .join(".cargo-lock")
+        .is_file()
+        .then(|| {
+            dir.ancestors()
+                .find(|p| p.join("crates/gamma-cli/Cargo.toml").is_file())
+        })
+        .flatten();
+    checkout
+        .into_iter()
+        .map(|p| p.join(source))
+        .chain([
+            dir.join(folder),
+            dir.join("../share/gamma").join(folder),
+            dir.join("../Resources").join(folder),
+            dir.join("../lib/gamma").join(folder),
+        ])
+        .find(|p| p.join(marker).is_file())
 }
 
 struct HubService {
@@ -704,7 +729,8 @@ fn run_hub(
         };
         let worker = std::env::current_exe()?;
         let ui_dir = find_ui_dir(ui);
-        let hub = gamma_hub::Hub::new(token.clone(), worker, ui_dir.clone());
+        let examples = find_resources("examples", "examples", "mmi-splitter/gamma.toml");
+        let hub = gamma_hub::Hub::new(token.clone(), worker, ui_dir.clone(), examples);
         *hub.public_hosts.write().unwrap() = svc.public_hosts.clone();
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.context("binding the hub's port")?;
         let addr = listener.local_addr()?;
@@ -840,6 +866,43 @@ fn real_main(cli: &Cli) -> Result<()> {
             Ok(())
         }
         Cmd::Project { cmd } => project_cmd(cli, cmd),
+        Cmd::Examples { cmd } => {
+            let c = Client::connect("cli")?;
+            match cmd {
+                Some(ExampleCmd::Open { name }) => {
+                    let v = c.post(
+                        &format!("/api/examples/{}/open", enc_segment(name)),
+                        json!({}),
+                    )?;
+                    print(cli, &v, |p| {
+                        format!(
+                            "Opened {} in {}",
+                            p["name"].as_str().unwrap_or(""),
+                            p["root"].as_str().unwrap_or("")
+                        )
+                    });
+                }
+                None => {
+                    let v = c.get("/api/examples")?;
+                    print(cli, &v, |v| {
+                        v.as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|e| {
+                                format!(
+                                    "{}  {} — {}",
+                                    e["name"].as_str().unwrap_or(""),
+                                    e["title"].as_str().unwrap_or(""),
+                                    e["description"].as_str().unwrap_or("")
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    });
+                }
+            }
+            Ok(())
+        }
         Cmd::Stop => {
             match gamma_hub::read_hub_info() {
                 Some(i) if gamma_hub::discovery::alive(&i) => {

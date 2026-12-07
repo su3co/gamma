@@ -138,6 +138,9 @@ pub fn router(hub: Hub) -> Router {
     let api = Router::new()
         .route("/api/hub", get(hub_info))
         .route("/api/open", post(open))
+        .route("/api/examples", get(examples_list))
+        .route("/api/examples/{name}/preview.png", get(example_preview))
+        .route("/api/examples/{name}/open", post(example_open))
         .route("/api/import", post(import_file))
         .route("/api/import/upload", post(import_upload))
         .route("/api/import/inspect", get(import_inspect))
@@ -266,6 +269,58 @@ fn proj(hub: &Hub, id: &str) -> R<Arc<ProjectState>> {
 
 async fn hub_info(State(hub): State<Hub>) -> Json<Value> {
     Json(hub.info())
+}
+
+async fn examples_list(State(hub): State<Hub>) -> R<Json<Value>> {
+    blocking(move || {
+        let mut rows = Vec::new();
+        for name in crate::examples::names() {
+            let p = gamma_core::Project::open(&crate::examples::directory(&hub, name)?)?;
+            let m = &p.manifest;
+            let ids = m
+                .simulations
+                .iter()
+                .map(|s| s.solver.as_str())
+                .chain(m.circuits.iter().map(|_| "quantum"))
+                .chain(m.studies.iter().map(|s| s.engine.as_str()))
+                .collect::<std::collections::BTreeSet<_>>();
+            let mut engines = Vec::new();
+            for id in ids {
+                let s = gamma_sim::solvers::get(id)
+                    .ok_or_else(|| anyhow::anyhow!("unknown example solver {id}"))?;
+                let installed = if !s.external {
+                    s.available
+                } else if id == "quantum" {
+                    quantum_engine(&hub, Some(&p)).is_some()
+                } else {
+                    study_engine(&hub, Some(&p), gamma_studies::Kind::parse(id)?).is_some()
+                };
+                engines.push(json!({"id": id, "engine": s.engine, "installed": installed}));
+            }
+            rows.push(
+                json!({"name":name, "title":m.project.name, "description":m.project.description,
+                "engines":engines, "picture":format!("/api/examples/{name}/preview.png")}),
+            );
+        }
+        Ok(Json(json!(rows)))
+    })
+    .await
+}
+
+async fn example_preview(State(hub): State<Hub>, Path(name): Path<String>) -> R<Response> {
+    let path = crate::examples::directory(&hub, &name)?.join("preview.png");
+    Ok(png(tokio::fs::read(path)
+        .await
+        .map_err(anyhow::Error::from)?))
+}
+
+async fn example_open(
+    State(hub): State<Hub>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> R<Json<Value>> {
+    let actor = actor(&headers);
+    blocking(move || Ok(Json(crate::examples::open(&hub, &name, &actor)?.info()))).await
 }
 
 #[derive(Deserialize)]
