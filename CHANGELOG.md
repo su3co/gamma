@@ -5,6 +5,11 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+- DFT studies on NVIDIA GPUs: `packaging/qe-gpu` builds Quantum ESPRESSO
+  with every program a study runs (NVIDIA's image has only `pw.x` and
+  `cp.x`). Point `GAMMA_QE_PREFIX` at the image; the silicon example
+  gives the same results as on the CPU.
+
 ## [0.2.1] - 2026-12-07
 
 Five examples come with gamma, a DFT engine (Quantum ESPRESSO and phonopy)

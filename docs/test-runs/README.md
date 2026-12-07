@@ -18,3 +18,4 @@ lightsim's published history.
 | 2026-12-03 | Radeon 8065S (Vulkan), M4 Pro (Metal), GB10 and RTX PRO 6000 (CUDA, Vulkan, two cards): the live run and the fixture against the CPU, the MMI example on each | [gpus-cuda-vulkan-metal](2026-12-03-gpus-cuda-vulkan-metal.md) |
 | 2026-12-04 | lightsim, atomsim and electronsim 0.1.0 from PyPI: gamma running them from a project's Python environment; the packages on a Radeon, an M4 Pro, RTX PRO 6000s and a GB10 | [engines-from-pypi](2026-12-04-engines-from-pypi.md) |
 | 2026-12-07 | Windows 11: installer, command line, desktop app (runs, studies), update and rollback from the window and in CI | [windows](2026-12-07-windows.md) |
+| 2026-12-07 | Quantum ESPRESSO on an RTX PRO 6000 from `packaging/qe-gpu`: the silicon DFT study against the CPU, a 64-atom SCF | [dft-gpu](2026-12-07-dft-gpu.md) |

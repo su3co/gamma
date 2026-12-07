@@ -206,6 +206,20 @@ Install Quantum ESPRESSO separately. The example includes a second study
 of a film and measured comparisons for the gap, Γ phonon and refractive
 index. [Silicon example and accuracy checks](examples/silicon-dft/README.md)
 
+On an NVIDIA GPU, build Quantum ESPRESSO with
+[packaging/qe-gpu](packaging/qe-gpu/Dockerfile). NVIDIA's own image ships
+only `pw.x` and `cp.x`; studies also need `ph.x`, `dos.x` and `epsilon.x`.
+Set `CUDA_CC` to your GPUs' compute capability (the file lists common
+cards). Then run studies through the container. The hub reads
+`GAMMA_QE_PREFIX` when it starts, so run `gamma stop` first if a hub is
+already running:
+
+```sh
+docker build -t gamma-qe-gpu --build-arg CUDA_CC=120 packaging/qe-gpu
+export GAMMA_QE_PREFIX=$(printf '["docker","run","--rm","-i","--gpus","all","--user","%s","-v","{run}:{run}","-w","{run}","gamma-qe-gpu"]' "$(id -u):$(id -g)")
+gamma study silicon --run
+```
+
 ## PDKs and films
 
 ```bash

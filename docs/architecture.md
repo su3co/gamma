@@ -380,7 +380,10 @@ uses the same QE folder for `dos.x`, `ph.x` and `epsilon.x`. Set `GAMMA_QE_PREFI
 to a JSON array of executable and arguments, such as `["mpirun","-np","4"]`.
 For a container, use a prefix such as
 `["podman","run","--rm","-i","-v","{run}:/work","-w","/work","IMAGE"]`
-with a QE image exposing the requested programs. The runner substitutes
+with a QE image exposing the requested programs. `packaging/qe-gpu` builds
+such an image for NVIDIA GPUs: QE with OpenACC and CUDA, one process per
+GPU with OpenMP threads, every program on PATH, and wavefunctions in QE's
+portable files instead of HDF5. The runner substitutes
 the absolute run folder for `{run}`, stages the UPFs there and passes the
 solver input on stdin. `max_log_mb` limits each solver's combined stdout and
 stderr (default 200 MiB). At the limit the runner stops a flooding process
