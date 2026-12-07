@@ -183,6 +183,7 @@ pub fn router(hub: Hub) -> Router {
         .route("/api/p/{id}/studies/{name}/run", post(study_run))
         .route("/api/p/{id}/studies/{name}/results", get(study_results))
         .route("/api/p/{id}/studies/{name}/field", get(study_field))
+        .route("/api/p/{id}/studies/{name}/material", post(study_material))
         .route("/api/p/{id}/films", get(films_list).post(film_create))
         .route("/api/p/{id}/films/{name}/render", post(film_render))
         .route("/api/p/{id}/films/{name}/frame", get(film_frame))
@@ -622,6 +623,7 @@ async fn stack_put(
     Json(s): Json<gamma_core::Stack>,
 ) -> R<Json<Value>> {
     let ps = proj(&hub, &id)?;
+    let _guard = ps.build_lock.lock().await;
     let p = ps.snapshot();
     let path = p
         .manifest
@@ -1370,7 +1372,11 @@ fn study_engine(
     project: Option<&gamma_core::Project>,
     kind: gamma_studies::Kind,
 ) -> Option<gamma_studies::Engine> {
-    gamma_studies::Engine::find(kind, &engine_folders(hub, project))
+    let folders = engine_folders(hub, project);
+    if kind == gamma_studies::Kind::Dft {
+        return gamma_studies::dft::discover(&folders, project.map(|p| p.python()).as_deref());
+    }
+    gamma_studies::Engine::find(kind, &folders)
 }
 
 /// Every solver gamma knows, and for the engines that are separate programs
@@ -1517,6 +1523,9 @@ async fn study_run(
     let ps = proj(&hub, &id)?;
     let (cfg, kind, path) = study_cfg(&ps, &name)?;
     let engine = study_engine(&hub, Some(&ps.snapshot()), kind).ok_or_else(|| {
+        if kind == gamma_studies::Kind::Dft {
+            return bad("DFT needs Quantum ESPRESSO (GAMMA_QE_BIN or PATH) and gamma-pic[dft] in the project Python environment");
+        }
         bad(format!(
             "{0} is not installed: `pip install {0}` in the project's Python environment, or put the {0} program on PATH or next to gamma, or name it in {1}",
             kind.name(),
@@ -1552,7 +1561,7 @@ async fn study_run(
     let res = blocking(move || {
         let result = engine.run(&path, &dir, d2.as_deref())?;
         let summary = gamma_studies::summarize(kind, &result, Some(&dir));
-        let info = json!({"id": r2, "study": n2, "engine": kind.name(), "engine_version": engine.version(), "status": "done", "device": result["device"].as_str().map(|d| d.to_string()).or(d2), "finished": crate::events::now(), "seconds": t0.elapsed().as_secs_f64()});
+        let info = json!({"id": r2, "study": n2, "engine": kind.name(), "engine_version": result.get("qe_version").cloned().unwrap_or_else(||json!(engine.version())), "status": "done", "device": result["device"].as_str().map(|d| d.to_string()).or(d2), "finished": crate::events::now(), "seconds": t0.elapsed().as_secs_f64()});
         gamma_core::fsutil::atomic_write(&dir.join("run.json"), serde_json::to_string_pretty(&info)?.as_bytes())?;
         Ok((summary, info, gamma_studies::fields(&dir)))
     })
@@ -1577,6 +1586,29 @@ async fn study_run(
             Err(e)
         }
     }
+}
+
+async fn study_material(
+    State(hub): State<Hub>, Path((id, name)): Path<(String,String)>, headers: HeaderMap,
+    Json(req): Json<crate::dft::MaterialRequest>,
+) -> R<Json<Value>> {
+    let ps = proj(&hub,&id)?;
+    let _guard = ps.build_lock.lock().await;
+    let p = ps.snapshot();
+    if p.study(&name)?.engine != "dft" {return Err(bad("a material needs a DFT optical study"));}
+    let runs = study_runs(&p.root,&name);
+    let run = req.run.clone().or_else(||runs.last().cloned()).filter(|r|runs.contains(r))
+        .ok_or_else(||bad("no matching finished run for this study"))?;
+    let meta = p.root.join("results/studies").join(&name).join(&run).join("meta.json");
+    let stack = p.manifest.layout.as_ref().map(|l|p.path(&l.stack)).unwrap_or_else(||p.path("stack.toml"));
+    let folders = engine_folders(&hub,Some(&p));
+    let result = blocking(move || {
+        let py = gamma_studies::dft::python(&folders,Some(&p.python())).ok_or_else(||anyhow::anyhow!("install gamma-pic[dft] in the project's Python environment"))?;
+        crate::dft::install(&stack,&meta,&py,&name,&run,&req)
+    }).await?;
+    ps.invalidate_stack();
+    ps.log.push(&actor(&headers),"stack.changed",result.clone());
+    Ok(Json(result))
 }
 
 async fn study_results(

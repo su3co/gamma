@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 gamma-core.workspace = true
 gamma-quantum.workspace = true
+toml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true

@@ -51,8 +51,29 @@ pub struct Material {
     /// Name in lightsim's material library (dispersive model).
     #[serde(default)]
     pub lightsim: Option<String>,
+    /// Independent-particle dielectric response fitted over a wavelength interval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispersion: Option<Dispersion>,
     #[serde(default)]
     pub color: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Dispersion {
+    pub eps_inf: f64,
+    pub poles: Vec<LorentzPole>,
+    pub wavelength_nm: [f64; 2],
+    pub rms_epsilon: f64,
+    pub scissor_ev: f64,
+    pub slab: bool,
+    pub study: String,
+    pub run: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum LorentzPole {
+    Lorentz { delta_eps: f64, omega0: f64, gamma: f64 },
 }
 
 impl StackLayer {
@@ -169,18 +190,21 @@ impl Stack {
                 Material {
                     name: "si".into(),
                     index: Some(3.476),
+                    dispersion: None,
                     lightsim: Some("Si".into()),
                     color: None,
                 },
                 Material {
                     name: "sio2".into(),
                     index: Some(1.444),
+                    dispersion: None,
                     lightsim: Some("SiO2".into()),
                     color: None,
                 },
                 Material {
                     name: "sin".into(),
                     index: Some(1.996),
+                    dispersion: None,
                     lightsim: Some("Si3N4".into()),
                     color: None,
                 },

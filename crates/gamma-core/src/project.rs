@@ -399,9 +399,9 @@ impl Manifest {
             if !seen.insert(&s.name) {
                 bail!("two studies are named '{}'", s.name);
             }
-            if !matches!(s.engine.as_str(), "atomsim" | "electronsim") {
+            if !matches!(s.engine.as_str(), "atomsim" | "electronsim" | "dft") {
                 bail!(
-                    "study '{}': engine '{}' is not known; a study is run by atomsim or electronsim",
+                    "study '{}': engine '{}' is not known; a study is run by atomsim, electronsim or dft",
                     s.name,
                     s.engine
                 );
@@ -613,7 +613,7 @@ file = "studies/readout.cir"
             m.validate()
                 .unwrap_err()
                 .to_string()
-                .contains("atomsim or electronsim")
+                .contains("atomsim, electronsim or dft")
         );
         let twice = text.replace("readout\"", "structure\"");
         let m: Manifest = toml::from_str(&twice).unwrap();

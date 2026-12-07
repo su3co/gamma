@@ -92,6 +92,11 @@ pub const SOLVERS: &[SolverInfo] = &[
         results: &["plots", "bars", "tables"],
     },
     SolverInfo {
+        id: "dft", name: "Crystal and film materials", engine: "Quantum ESPRESSO + phonopy",
+        entry: "study", available: true, external: true, domain: "electronic structure, dielectric response and phonons",
+        results: &["tables", "plots", "material"],
+    },
+    SolverInfo {
         id: "atomsim",
         name: "Structures and MEMS",
         engine: "atomsim",

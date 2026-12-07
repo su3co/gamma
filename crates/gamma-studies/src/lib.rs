@@ -1,6 +1,6 @@
 //! # gamma-studies
 //!
-//! gamma's integration of two more engines, each through its command-line
+//! gamma's integration of external study engines, each through its command-line
 //! program, so gamma builds and runs without them:
 //!
 //! * **atomsim**: structures and MEMS (mechanics, electrostatics,
@@ -16,6 +16,8 @@
 //! [`summarize`] turns the result into the plots and tables every gamma
 //! client shows (the same shape as the quantum circuits' summaries).
 
+pub mod dft;
+
 use anyhow::{Context, Result, bail};
 pub use gamma_quantum::Summary;
 use serde::Serialize;
@@ -28,6 +30,7 @@ use std::path::{Path, PathBuf};
 pub enum Kind {
     Atomsim,
     Electronsim,
+    Dft,
 }
 
 impl Kind {
@@ -35,13 +38,15 @@ impl Kind {
         match s {
             "atomsim" => Ok(Kind::Atomsim),
             "electronsim" => Ok(Kind::Electronsim),
-            other => bail!("unknown engine {other:?}: a study is run by atomsim or electronsim"),
+            "dft" => Ok(Kind::Dft),
+            other => bail!("unknown engine {other:?}: a study is run by atomsim, electronsim or dft"),
         }
     }
     pub fn name(self) -> &'static str {
         match self {
             Kind::Atomsim => "atomsim",
             Kind::Electronsim => "electronsim",
+            Kind::Dft => "dft",
         }
     }
     /// The environment variable that names the program.
@@ -49,10 +54,11 @@ impl Kind {
         match self {
             Kind::Atomsim => "GAMMA_ATOMSIM",
             Kind::Electronsim => "GAMMA_ELECTRONSIM",
+            Kind::Dft => "GAMMA_QE_BIN",
         }
     }
-    pub fn all() -> [Kind; 2] {
-        [Kind::Atomsim, Kind::Electronsim]
+    pub fn all() -> [Kind; 3] {
+        [Kind::Atomsim, Kind::Electronsim, Kind::Dft]
     }
 }
 
@@ -61,6 +67,7 @@ impl Kind {
 pub struct Engine {
     pub kind: Kind,
     pub program: PathBuf,
+    python: Option<PathBuf>,
 }
 
 impl Engine {
@@ -69,9 +76,10 @@ impl Engine {
     /// environment, where `pip install` puts it, then gamma's own folder);
     /// else the one on PATH.
     pub fn find(kind: Kind, folders: &[PathBuf]) -> Option<Engine> {
+        if kind == Kind::Dft { return dft::discover(folders, None); }
         if let Ok(p) = std::env::var(kind.env()) {
             let p = PathBuf::from(p);
-            return p.is_file().then_some(Engine { kind, program: p });
+            return p.is_file().then_some(Engine { kind, program: p, python: None });
         }
         let path = std::env::var_os("PATH");
         Self::find_in(
@@ -92,11 +100,12 @@ impl Engine {
         folders
             .map(|d| d.join(&name))
             .find(|f| f.is_file())
-            .map(|program| Engine { kind, program })
+            .map(|program| Engine { kind, program, python: None })
     }
 
     /// The version the program reports (`atomsim 0.1.0` gives `0.1.0`).
     pub fn version(&self) -> Option<String> {
+        if self.kind == Kind::Dft { return None; }
         let out = gamma_core::process::command(&self.program)
             .arg("--version")
             .output()
@@ -119,6 +128,16 @@ impl Engine {
         let results = dir.join("results.json");
         let mut cmd = gamma_core::process::command(&self.program);
         match self.kind {
+            Kind::Dft => {
+                if device.is_some_and(|d| !matches!(d,"cpu"|"auto"|"configured")) {
+                    bail!("select the DFT execution backend with GAMMA_QE_PREFIX");
+                }
+                cmd = dft::helper(self.python.as_deref().context("DFT Python missing")?);
+                if let Some(bin) = self.program.parent().filter(|p| !p.as_os_str().is_empty()) {
+                    cmd.env("GAMMA_QE_BIN",bin);
+                }
+                cmd.arg("run").arg(file).arg("--out").arg(dir);
+            }
             Kind::Atomsim => {
                 cmd.arg("run")
                     .arg(file)
@@ -158,6 +177,9 @@ impl Engine {
             std::fs::copy(&meta, &results)
                 .with_context(|| format!("atomsim wrote no {}", meta.display()))?;
         }
+        if self.kind == Kind::Dft {
+            std::fs::copy(dir.join("meta.json"), &results).context("reading DFT metadata")?;
+        }
         let text = std::fs::read_to_string(&results)
             .with_context(|| format!("{} wrote no {}", self.kind.name(), results.display()))?;
         serde_json::from_str(&text).with_context(|| format!("{} is not JSON", results.display()))
@@ -174,6 +196,12 @@ pub fn view(kind: Kind, path: &Path) -> Result<Value> {
                 .with_context(|| format!("{} is not JSON", path.display()))?,
         ),
         Kind::Electronsim => view_netlist(&text),
+        Kind::Dft => {
+            let cfg: toml::Value = toml::from_str(&text)?;
+            let v = json!(cfg);
+            json!({"engine":"dft", "recognised":v["structure"].is_object(), "structure":v["structure"],
+                   "calculations":v.get("calculations").cloned().unwrap_or(json!(["scf"])), "settings":v["settings"]})
+        }
     })
 }
 
@@ -335,6 +363,7 @@ pub fn summarize(kind: Kind, r: &Value, run: Option<&Path>) -> Summary {
     match kind {
         Kind::Atomsim => summarize_structure(r, run.map(|d| d.join("fields")).as_deref()),
         Kind::Electronsim => summarize_tables(r),
+        Kind::Dft => dft::summary(r),
     }
 }
 
