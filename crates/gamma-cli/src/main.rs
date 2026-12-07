@@ -501,7 +501,11 @@ fn project_cmd(cli: &Cli, cmd: &ProjectCmd) -> Result<()> {
                     m.name,
                     dest.display(),
                     if m.history {
-                        format!(" with its history ({} checkpoints)", m.checkpoints)
+                        format!(
+                            " with its history ({} checkpoint{})",
+                            m.checkpoints,
+                            if m.checkpoints == 1 { "" } else { "s" }
+                        )
                     } else {
                         String::new()
                     }

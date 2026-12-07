@@ -3,7 +3,7 @@
 //! ```text
 //! gamma-project.json   what the archive holds: format, version, the project's
 //!                      name, the options it was written with, and every file
-//!                      with its size and SHA-256
+//!                      with its size, SHA-256 and whether it is executable
 //! project/...          the project's files, as in its folder
 //! history.bundle       the project's git history (checkpoints), a git bundle
 //! ```
@@ -24,7 +24,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
@@ -73,6 +73,9 @@ pub struct Entry {
     pub path: String,
     pub size: u64,
     pub sha256: String,
+    /// A program or script that runs by itself (unpacked executable).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub executable: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -89,7 +92,55 @@ pub struct Manifest {
     pub checkpoints: u32,
     #[serde(default)]
     pub history: bool,
+    /// Whether the entries say which files are executable (archives written
+    /// before 0.2.1 do not; their history's file modes stand in).
+    #[serde(default)]
+    pub modes: bool,
     pub files: Vec<Entry>,
+}
+
+/// Whether a project file is executable: its permission bits, or where files
+/// have none (Windows) what git records.
+fn is_executable(root: &Path, rel: &str, recorded: &HashSet<String>) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = recorded;
+        std::fs::metadata(root.join(rel)).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = root;
+        recorded.contains(rel)
+    }
+}
+
+/// The files git records as executable (mode 100755), relative to `root`.
+fn recorded_executables(root: &Path) -> HashSet<String> {
+    crate::git::git(root, &["ls-files", "-s", "-z"])
+        .map(|out| {
+            out.split('\0')
+                .filter_map(|l| {
+                    let (meta, path) = l.split_once('\t')?;
+                    meta.starts_with("100755 ").then(|| path.to_string())
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Let everyone who may read a file run it, as git does.
+fn make_executable(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut p = std::fs::metadata(path)?.permissions();
+        p.set_mode(p.mode() | (p.mode() & 0o444) >> 2);
+        std::fs::set_permissions(path, p)?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
 }
 
 /// Which part of an archive a file belongs to.
@@ -261,12 +312,19 @@ pub fn export(root: &Path, out: &Path, opts: Options) -> Result<Value> {
         zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     let mut entries = Vec::with_capacity(chosen.len());
     let mut total = 0u64;
+    let recorded = if cfg!(unix) {
+        HashSet::new()
+    } else {
+        recorded_executables(root)
+    };
     for rel in &chosen {
         let path = root.join(rel);
         let mut f =
             std::fs::File::open(&path).with_context(|| format!("reading {}", path.display()))?;
         let len = f.metadata()?.len();
+        let executable = is_executable(root, rel, &recorded);
         let o = if compressed(rel) { stored } else { deflate };
+        let o = o.unix_permissions(if executable { 0o755 } else { 0o644 });
         let o = if len >= u32::MAX as u64 {
             o.large_file(true)
         } else {
@@ -290,6 +348,7 @@ pub fn export(root: &Path, out: &Path, opts: Options) -> Result<Value> {
             path: rel.clone(),
             size,
             sha256: hex::encode(h.finalize()),
+            executable,
         });
     }
     let mut history = false;
@@ -320,6 +379,7 @@ pub fn export(root: &Path, out: &Path, opts: Options) -> Result<Value> {
         options: opts,
         checkpoints,
         history,
+        modes: true,
         files: entries,
     };
     zip.start_file(MANIFEST, deflate)?;
@@ -521,6 +581,10 @@ pub fn import(file: &Path, dest: &Path) -> Result<Manifest> {
         if size != e.size || hex::encode(h.finalize()) != e.sha256 {
             bail!("{rel} is damaged in the project file (its size or checksum does not match)");
         }
+        drop(o);
+        if m.modes && e.executable {
+            make_executable(&target)?;
+        }
         seen += 1;
     }
     if seen != m.files.len() {
@@ -537,6 +601,16 @@ pub fn import(file: &Path, dest: &Path) -> Result<Manifest> {
         && crate::git::available()
     {
         restored = restore_history(&stage, b).is_ok();
+        // an archive that does not say which files are executable: as its history recorded them
+        if restored && !m.modes && cfg!(unix) {
+            for rel in recorded_executables(&stage) {
+                let Ok(rel) = safe_rel(&rel) else { continue };
+                let p = stage.join(rel);
+                if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
+                    make_executable(&p)?;
+                }
+            }
+        }
     }
     if !restored && crate::git::available() {
         let _ = crate::git::checkpoint(
@@ -722,6 +796,76 @@ mod tests {
         assert!(untrusted(&dest).is_none());
         // into a folder that is not empty: refused
         assert!(import(&out, &dest).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn executable_files_stay_executable() {
+        use std::os::unix::fs::PermissionsExt;
+        if !crate::git::available() {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let root = project(d.path());
+        let script = root.join("layout/run.sh");
+        std::fs::write(&script, "#!/bin/sh\necho run\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::git::checkpoint(&root, "First", "person").unwrap();
+        let out = d.path().join("ring.gm");
+        export(&root, &out, Options::default()).unwrap();
+        let m = inspect(&out).unwrap();
+        assert!(m.modes);
+        assert!(
+            m.files
+                .iter()
+                .any(|e| e.path == "layout/run.sh" && e.executable)
+        );
+        assert!(
+            m.files
+                .iter()
+                .any(|e| e.path == "layout/ring.py" && !e.executable)
+        );
+        let runs = |p: PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o111 != 0;
+        let changes = |p: &Path| crate::git::git(p, &["status", "--porcelain"]).unwrap();
+        let dest = d.path().join("copy");
+        import(&out, &dest).unwrap();
+        assert!(runs(dest.join("layout/run.sh")));
+        assert!(!runs(dest.join("layout/ring.py")));
+        assert_eq!(changes(&dest).trim(), "");
+        // an archive written before file modes were recorded: as its history has them
+        let old = Manifest {
+            modes: false,
+            files: m
+                .files
+                .iter()
+                .map(|e| Entry {
+                    executable: false,
+                    ..e.clone()
+                })
+                .collect(),
+            ..m.clone()
+        };
+        let legacy = d.path().join("legacy.gm");
+        {
+            let mut src = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&legacy).unwrap());
+            for i in 0..src.len() {
+                let f = src.by_index_raw(i).unwrap();
+                if f.name().unwrap() != MANIFEST {
+                    z.raw_copy_file(f).unwrap();
+                }
+            }
+            z.start_file(MANIFEST, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(serde_json::to_string(&old).unwrap().as_bytes())
+                .unwrap();
+            z.finish().unwrap();
+        }
+        let dest = d.path().join("legacy");
+        import(&legacy, &dest).unwrap();
+        assert!(runs(dest.join("layout/run.sh")));
+        assert!(!runs(dest.join("layout/ring.py")));
+        assert_eq!(changes(&dest).trim(), "");
     }
 
     #[test]

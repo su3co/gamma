@@ -5,6 +5,10 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+- Project files (`.gm`) keep executable scripts executable. An imported
+  project used to show its scripts as changed, and the next checkpoint
+  recorded them as no longer executable; files written by 0.2.0 take the
+  modes from their history.
 - The start page lists the projects in gamma's projects folder by name and
   description, most recently changed first, with a search box when there
   are many; Recent keeps the projects opened from elsewhere.

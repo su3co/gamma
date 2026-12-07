@@ -249,7 +249,8 @@ point) and live in `.gamma/comments.jsonl`.
 
 A project travels as one file, `.gm`: a zip archive with a table of contents
 (`gamma-project.json`: format, format version, the gamma that wrote it, the
-project's name, the options, and every file with its size and SHA-256), the
+project's name, the options, and every file with its size, SHA-256 and
+whether it is executable), the
 project's files under `project/`, and its git history as a bundle
 (`history.bundle`, every checkpoint) when the project is the top of its own
 repository. It holds the files git tracks or would track, gamma's generated
