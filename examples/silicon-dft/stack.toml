@@ -1,0 +1,11 @@
+wavelength_um = 1.55
+
+[[layer]]
+name = "film"
+material = "silicon"
+zmin = 0
+thickness = 0.22
+
+[[material]]
+name = "silicon"
+index = 3.476

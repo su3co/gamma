@@ -12,7 +12,8 @@ mesh, sources and monitors, run, results — on top of
 [lightsim](https://github.com/su3co/lightsim), SU3 Labs' GPU FDTD solver,
 with its engine for circuits of quantum light. The same project holds what a
 chip is made of besides light: its structures and MEMS, simulated by atomsim,
-and its electronics, simulated by electronsim. The agent of your choice
+its electronics, simulated by electronsim, and its crystal and thin-film
+materials, simulated by Quantum ESPRESSO and phonopy. The agent of your choice
 (Claude Code, Codex, omp, OpenCode, any agent that speaks the Agent Client
 Protocol, or any MCP client) works in the same project with the same tools
 you use, and every view follows its edits as it makes them.
@@ -36,11 +37,13 @@ you use, and every view follows its edits as it makes them.
   quantum kit, open CMOS processes), and the project's notes (its Markdown
   files with their tables and pictures, editable in place). WebGL2 rendering
   keeps large layouts interactive.
-- **Three engines, one project**: lightsim for light (FDTD in process, and
+- **Simulation engines**: lightsim for light (FDTD in process, and
   circuits of quantum light), atomsim for structures and MEMS (modes,
   electrostatic actuation and pull-in, piezoelectricity, heat, acoustics,
   reduced-order models), electronsim for electronic circuits (SPICE analyses,
-  transmission lines, S-parameter blocks, noise). Their results connect as
+  transmission lines, S-parameter blocks, noise), and DFT for bands, DOS,
+  optical constants and phonons. A fitted dielectric response becomes a
+  lightsim medium in the project stack. Their results connect as
   files: S-parameters as Touchstone, a MEMS device as a SPICE subcircuit.
   `gamma engines` lists every solver and whether it is installed.
 - **Simulation anywhere**: the CPU engine locally, NVIDIA GPUs on Linux (one
@@ -152,7 +155,8 @@ needs the lightsim Python package, not gdsfactory). See
 ## Structures, MEMS and electronics
 
 A `[[study]]` in `gamma.toml` names a file and the engine that runs it: a
-JSON study for atomsim, a SPICE netlist for electronsim.
+JSON study for atomsim, a SPICE netlist for electronsim, or a material
+study in TOML for DFT.
 
 ```bash
 cd examples/mems-gyroscope
@@ -178,6 +182,29 @@ where pip puts them, then next to gamma and on PATH; `GAMMA_ATOMSIM` and
 `GAMMA_ELECTRONSIM` name a program outright. Quantum circuits
 (`[[circuit]]`) run with the `lightsim` program, found the same way
 (`pip install lightsim`).
+
+## Materials from DFT
+
+The DFT study engine runs Quantum ESPRESSO and phonopy in the project’s
+Python environment. Studies shows electronic and phonon bands, DOS,
+refractive index and extinction coefficient. For gapped materials with fixed
+occupations, the optical spectrum is normalized to the clamped-ion DFPT
+dielectric tensor. Studies reports the method, scale and raw f-sum ratio.
+**Use as material** fits the
+dielectric response over a wavelength range and saves it in `stack.toml`.
+
+```sh
+python -m pip install "./python[dft]"
+cd examples/silicon-dft
+python fetch_pseudo.py
+gamma study silicon --run
+gamma study silicon --material silicon --min-nm 1200 --max-nm 1700
+gamma run film-pulse --device cpu
+```
+
+Install Quantum ESPRESSO separately. The example includes a second study
+of a film and measured comparisons for the gap, Γ phonon and refractive
+index. [Silicon example and accuracy checks](examples/silicon-dft/README.md)
 
 ## PDKs and films
 
@@ -268,7 +295,7 @@ the proxy's login is the only lock.
 ## Limitations
 
 Quantum circuits run through the lightsim program (0.1 or later:
-`lightsim quantum`) and studies through the atomsim and electronsim programs,
+`lightsim quantum`) and studies through atomsim, electronsim or the DFT helper,
 when they are installed. Live field slices wait for lightsim's run hook in
 runs that are split: over several GPUs, or over several slabs of one Vulkan
 or Metal GPU (a grid whose fields exceed one buffer of the device, which

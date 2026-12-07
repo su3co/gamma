@@ -5,7 +5,7 @@ import { css } from "./store";
 import { compactWorkspace, fitCanvas, fmt } from "./util";
 
 export interface Series { name: string; y: ArrayLike<number> }
-export interface PlotSpec { x: ArrayLike<number>; series: Series[]; xlabel: string; ylabel: string; logY?: boolean; title?: string }
+export interface PlotSpec { x: ArrayLike<number>; series: Series[]; xlabel: string; ylabel: string; logY?: boolean; logX?: boolean; xticks?: {at: number; label: string}[]; breaks?: number[]; title?: string }
 
 const SERIES_VARS = ["--accent", "--monitor", "--select", "--warn", "--ink", "--field-lo"];
 
@@ -46,7 +46,8 @@ export class Plot {
     let xlo = Infinity, xhi = -Infinity;
     for (let i = 0; i < s.x.length; i++) { xlo = Math.min(xlo, s.x[i]); xhi = Math.max(xhi, s.x[i]); }
     if (xhi <= xlo) xhi = xlo + 1;
-    const px = (x: number) => L + ((x - xlo) / (xhi - xlo)) * (R - L);
+    const tx = (x: number) => s.logX ? Math.log10(x) : x;
+    const px = (x: number) => L + ((tx(x) - tx(xlo)) / (tx(xhi) - tx(xlo))) * (R - L);
     const py = (y: number) => B - ((ty(y) - ylo) / (yhi - ylo)) * (B - T);
     const rule = css("--rule"), ink3 = css("--ink-3"), ink2 = css("--ink-2");
     g.font = "11px 'IBM Plex Mono', monospace";
@@ -54,7 +55,11 @@ export class Plot {
     g.fillStyle = ink3;
     g.strokeStyle = rule;
     g.textAlign = "center";
-    for (const t of ticks(xlo, xhi, Math.max(3, Math.floor((R - L) / 90)))) { const x = px(t); g.beginPath(); g.moveTo(x, T); g.lineTo(x, B); g.stroke(); g.fillText(fmt(t), x, B + 15); }
+    const xticks = s.xticks ?? ticks(tx(xlo), tx(xhi), Math.max(3, Math.floor((R - L) / 90))).map(t => {
+      const at = s.logX ? 10 ** t : t;
+      return { at, label: fmt(at) };
+    });
+    for (const t of xticks) { const x = px(t.at); g.beginPath(); g.moveTo(x, T); g.lineTo(x, B); g.stroke(); g.fillText(t.label, x, B + 15); }
     g.textAlign = "right";
     for (const t of ticks(ylo, yhi, Math.max(3, Math.floor((B - T) / 50)))) { const y = B - ((t - ylo) / (yhi - ylo)) * (B - T); g.beginPath(); g.moveTo(L, y); g.lineTo(R, y); g.stroke(); g.fillText(s.logY ? `1e${t.toFixed(0)}` : fmt(t), L - 6, y + 4); }
     g.fillStyle = ink2;
@@ -72,11 +77,12 @@ export class Plot {
         const v = ser.y[i];
         if (!isFinite(v) || (s.logY && v <= 0)) { pen = false; continue; }
         const X = px(s.x[i]), Y = py(v);
-        if (pen) g.lineTo(X, Y); else g.moveTo(X, Y);
+        if (pen && !s.breaks?.includes(i)) g.lineTo(X, Y); else g.moveTo(X, Y);
         pen = true;
       }
       g.stroke();
       if (s.x.length === 1) { g.fillStyle = col; g.beginPath(); g.arc(px(s.x[0]), py(ser.y[0]), 3, 0, 7); g.fill(); }
+      if (s.xticks) return;
       // legend: one row above the plot, right-aligned
       g.font = "11px 'IBM Plex Mono', monospace"; g.textAlign = "right";
       let xr = R;
@@ -85,7 +91,8 @@ export class Plot {
       g.fillText(ser.name, xr, T - 10);
     });
     if (this.hover !== null && this.hover > L && this.hover < R) {
-      const xv = xlo + ((this.hover - L) / (R - L)) * (xhi - xlo);
+      const axisX = tx(xlo) + ((this.hover - L) / (R - L)) * (tx(xhi) - tx(xlo));
+      const xv = s.logX ? 10 ** axisX : axisX;
       let bi = 0, bd = Infinity;
       for (let i = 0; i < s.x.length; i++) { const d = Math.abs(s.x[i] - xv); if (d < bd) { bd = d; bi = i; } }
       const X = px(s.x[bi]);

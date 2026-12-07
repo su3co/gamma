@@ -25,13 +25,13 @@ Edit the project's text files (gdsfactory Python or YAML, stack.toml, simulation
 References such as port:o1, poly:1/0#3, monitor:sim/name or point:x,y name objects the person selected; use selection_get for details. \
 Prefer a quick preview run (preview: true) or the CPU for small checks and a GPU or remote host for full runs, and state estimated run times before long runs. \
 A project can also hold circuits of quantum light ([[circuit]], the circuit tools) and studies of other engines ([[study]], the study tools): \
-atomsim for structures and MEMS, electronsim for electronic circuits; engines_list says which are installed. \
+atomsim for structures and MEMS, electronsim for electronic circuits and dft for crystal and thin-film materials. The dft skill covers study_material and optical accuracy. engines_list says which are installed. \
 PDKs: pdk_list, pdk_cells and pdk_cell to pick a gdsfactory kit and its cells, pdk_show to open your pick in the person's PDK view, pdk_use to make the project use a kit. \
 Films ([[film]], the film tools) show the chip in 3-D with light travelling through it, rendered in Blender by pic4D: \
 the simulated field of a run or light drawn along the guides; render a preview and look at it (film_view) before a final render.";
 
 /// The skills gamma ships to agents (installed into the project's `.claude/skills/`).
-pub const SKILLS: [(&str, &str); 7] = [
+pub const SKILLS: [(&str, &str); 8] = [
     ("gamma", include_str!("../../../skills/gamma/SKILL.md")),
     (
         "gdsfactory-pic",
@@ -45,6 +45,7 @@ pub const SKILLS: [(&str, &str); 7] = [
         "lightsim-quantum",
         include_str!("../../../skills/lightsim-quantum/SKILL.md"),
     ),
+    ("dft", include_str!("../../../skills/dft/SKILL.md")),
     ("atomsim", include_str!("../../../skills/atomsim/SKILL.md")),
     (
         "electronsim",

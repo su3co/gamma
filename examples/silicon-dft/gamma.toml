@@ -1,0 +1,20 @@
+[project]
+name = "Silicon crystal and film"
+
+[[study]]
+name = "silicon"
+engine = "dft"
+file = "studies/silicon.toml"
+description = "Bulk silicon bands, density of states, dielectric response and lattice vibrations."
+
+[[study]]
+name = "film"
+engine = "dft"
+file = "studies/film.toml"
+description = "Silicon (001) in a periodic slab cell."
+
+[[simulation]]
+name = "film-pulse"
+spec = "sims/film-pulse.json"
+device = "cpu"
+description = "A plane wave at normal incidence on 220 nm of the stack material silicon."

@@ -163,7 +163,7 @@ enum Cmd {
     Check,
     /// Solvers gamma knows, the gamma.toml entry each one runs, and which engines are installed
     Engines,
-    /// Studies of other engines (atomsim: structures and MEMS; electronsim: circuits): list them, show one, run it
+    /// List, inspect and run studies of structures, electronic circuits and crystal materials
     Study {
         /// Study name (default: list the studies)
         name: Option<String>,
@@ -176,6 +176,18 @@ enum Cmd {
         /// Print the summary of the latest run instead of what the study contains
         #[arg(long)]
         results: bool,
+        /// Fit the dielectric response and write this material to the project stack
+        #[arg(long, requires_all = ["name", "min_nm", "max_nm"], conflicts_with_all = ["run","results","field"])]
+        material: Option<String>,
+        /// Shortest wavelength in the material fit (nm)
+        #[arg(long, requires = "material")]
+        min_nm: Option<f64>,
+        /// Longest wavelength in the material fit (nm)
+        #[arg(long, requires = "material")]
+        max_nm: Option<f64>,
+        /// Finished DFT run to fit (default is the latest)
+        #[arg(long, requires = "material")]
+        run_id: Option<String>,
         /// Cut a field of the latest atomsim run (u, modes, temperature, ...): its range on one plane
         #[arg(long)]
         field: Option<String>,
@@ -1233,6 +1245,12 @@ fn project_command(cli: &Cli) -> Result<()> {
                 print(cli, &f, |f| serde_json::to_string_pretty(f).unwrap_or_default());
             }
         },
+        Cmd::Study {name: Some(n), material: Some(material), min_nm, max_nm, run_id, ..} => {
+            let v = c.post(&p(&format!("/studies/{}/material", enc(n))),
+                json!({"material":material,"min_nm":min_nm,"max_nm":max_nm,"run":run_id}))?;
+            print(cli,&v,|v|format!("Updated material {material} from run {}. Fit RMS error in ε = {:.5}.",
+                v["fit"]["run"].as_str().unwrap_or(""),v["fit"]["rms_epsilon"].as_f64().unwrap_or_default()));
+        }
         Cmd::Study {
             name: Some(n),
             field: Some(field),

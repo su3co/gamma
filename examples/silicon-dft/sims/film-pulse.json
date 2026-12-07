@@ -1,0 +1,24 @@
+{
+  "name": "film-pulse",
+  "region": {"min": [0, 0, -1e-6], "max": [1e-7, 1e-7, 1.22e-6]},
+  "mesh": {"type": "uniform", "dx": [2e-8, 2e-8, 1e-8]},
+  "boundaries": {
+    "x": [{"type": "periodic"}, {"type": "periodic"}],
+    "y": [{"type": "periodic"}, {"type": "periodic"}],
+    "z": [{"type": "pml", "layers": 12}, {"type": "pml", "layers": 12}]
+  },
+  "run_time": 2e-13,
+  "background": "vacuum",
+  "media": [{"name": "silicon", "eps": [12.082576, 12.082576, 12.082576]}],
+  "structures": [
+    {"name": "film", "medium": "silicon", "shape": {"type": "box", "min": [-1e-6, -1e-6, 0], "max": [1e-6, 1e-6, 2.2e-7]}}
+  ],
+  "sources": [
+    {"name": "incident", "type": "plane_wave", "axis": 2, "position": -6e-7, "direction": "+", "polarization": "Ex",
+     "signal": {"type": "gaussian_pulse", "freq0": 1.934e14, "fwidth": 2e13}}
+  ],
+  "monitors": [
+    {"name": "transmitted", "type": "flux", "axis": 2, "position": 8e-7, "min": [0, 0, 8e-7], "max": [1e-7, 1e-7, 8e-7],
+     "freqs": [1.80e14, 1.87e14, 1.934e14, 2.0e14, 2.07e14]}
+  ]
+}

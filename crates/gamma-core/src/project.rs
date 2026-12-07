@@ -126,11 +126,11 @@ pub struct CircuitCfg {
 
 /// A study run by another engine: a structure or MEMS device in atomsim (a
 /// JSON study file), or an electronic circuit in electronsim (a SPICE
-/// netlist with its analyses).
+/// netlist with its analyses), or a DFT material study (TOML).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct StudyCfg {
     pub name: String,
-    /// `atomsim` or `electronsim`.
+    /// `atomsim`, `electronsim` or `dft`.
     pub engine: String,
     /// The study file, relative to the project.
     pub file: String,
@@ -399,9 +399,9 @@ impl Manifest {
             if !seen.insert(&s.name) {
                 bail!("two studies are named '{}'", s.name);
             }
-            if !matches!(s.engine.as_str(), "atomsim" | "electronsim") {
+            if !matches!(s.engine.as_str(), "atomsim" | "electronsim" | "dft") {
                 bail!(
-                    "study '{}': engine '{}' is not known; a study is run by atomsim or electronsim",
+                    "study '{}': engine '{}' is not known; a study is run by atomsim, electronsim or dft",
                     s.name,
                     s.engine
                 );
@@ -613,7 +613,7 @@ file = "studies/readout.cir"
             m.validate()
                 .unwrap_err()
                 .to_string()
-                .contains("atomsim or electronsim")
+                .contains("atomsim, electronsim or dft")
         );
         let twice = text.replace("readout\"", "structure\"");
         let m: Manifest = toml::from_str(&twice).unwrap();

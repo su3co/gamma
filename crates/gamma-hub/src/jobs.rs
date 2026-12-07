@@ -161,7 +161,9 @@ impl Jobs {
         worker: PathBuf,
     ) -> Result<Job> {
         // validate early: the spec must load
-        let sim = ps.sim(&req.sim, req.preview)?;
+        let text = ps.sim_text(&req.sim, req.preview)?;
+        let sim = gamma_sim::Simulation::from_json(&text)?;
+        sim.validate()?;
         let (tx, rx) = tokio::sync::watch::channel(false);
         let job = Job {
             id: format!("j{}", rand::random::<u32>()),
@@ -190,7 +192,7 @@ impl Jobs {
         let jid = job.id.clone();
         tokio::spawn(async move {
             let res = me
-                .execute(&jid, ps.clone(), (*sim).clone(), req, worker, rx)
+                .execute(&jid, ps.clone(), sim, text, req, worker, rx)
                 .await;
             let res = match res {
                 Ok(()) => me.get(&jid).map(|j| j.status).unwrap_or(Status::Done),
@@ -263,6 +265,7 @@ impl Jobs {
         jid: &str,
         ps: Arc<ProjectState>,
         sim: gamma_sim::Simulation,
+        text: String,
         req: RunRequest,
         worker: PathBuf,
         mut rx: tokio::sync::watch::Receiver<bool>,
@@ -279,10 +282,7 @@ impl Jobs {
         let dir = ps.root().join("results").join(&job.sim).join(&job.run_id);
         tokio::fs::create_dir_all(&dir).await?;
         let spec_path = dir.join("spec.json");
-        // the spec as written (unknown keys pass through to the worker)
-        let text = ps
-            .sim_text(&job.sim, job.preview)
-            .unwrap_or_else(|_| sim.to_json());
+        // The submitted spec includes the fitted stack media and any newer lightsim keys.
         gamma_core::fsutil::atomic_write(&spec_path, text.as_bytes())?;
         let p = ps.snapshot();
         let commit = gamma_core::process::command("git")

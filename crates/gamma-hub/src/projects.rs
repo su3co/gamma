@@ -91,7 +91,9 @@ impl ProjectState {
     }
 
     pub fn invalidate_stack(&self) {
-        self.cache.lock().unwrap().stack = None;
+        let mut cache = self.cache.lock().unwrap();
+        cache.stack = None;
+        cache.sims.clear();
     }
 
     pub fn invalidate_sims(&self) {
@@ -142,6 +144,24 @@ impl ProjectState {
         {
             return Ok(s.clone());
         }
+        let text = self.sim_text(name, preview)?;
+        let sim =
+            Simulation::from_json(&text).with_context(|| format!("reading simulation {name}"))?;
+        sim.validate()
+            .with_context(|| format!("validating simulation {name}"))?;
+        let sim = Arc::new(sim);
+        self.cache
+            .lock()
+            .unwrap()
+            .sims
+            .insert((name.to_string(), preview), sim.clone());
+        Ok(sim)
+    }
+
+    /// The spec for setup and execution, including fitted media from the stack.
+    /// Keep unknown JSON keys for workers running a newer lightsim. A preview
+    /// coarsened here also replaces the mesh and run time.
+    pub fn sim_text(&self, name: &str, preview: bool) -> Result<String> {
         let p = self.snapshot();
         let cfg = p.sim(name)?;
         gamma_sim::solvers::require(if cfg.solver.is_empty() {
@@ -161,67 +181,81 @@ impl ProjectState {
                 }
             );
         }
-        let mut sim = gamma_sim::setup::load(&path)?;
+        let mut file = path.clone();
+        let mut coarsen = false;
         if preview {
             let built = p.path(&preview_spec_rel(&cfg.spec));
-            let fresh = built.is_file()
-                && std::fs::metadata(&built).and_then(|m| m.modified()).ok()
-                    >= std::fs::metadata(&path)
-                        .and_then(|m| m.modified())
-                        .ok()
-                        .map(|t| t - std::time::Duration::from_secs(600));
-            if fresh {
-                sim = gamma_sim::setup::load(&built)?;
-            } else if has_mode_profiles(&sim) {
-                bail!(
-                    "simulation {name} solves port modes on its grid, so its preview must be built by its script with a coarser mesh: add [simulation.preview] to gamma.toml and build (the script reads gamma_pic.mesh_scale())"
-                );
+            let modified = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+            if built.is_file()
+                && modified(&built)
+                    >= modified(&path)
+                        .and_then(|t| t.checked_sub(std::time::Duration::from_secs(600)))
+            {
+                file = built;
             } else {
-                let pv = cfg
-                    .preview
-                    .clone()
-                    .unwrap_or(gamma_core::project::PreviewCfg {
-                        mesh_scale: 2.0,
-                        run_time_scale: 1.0,
-                    });
-                sim = gamma_sim::setup::preview(&sim, pv.mesh_scale, pv.run_time_scale);
+                coarsen = true;
             }
         }
-        let sim = Arc::new(sim);
-        self.cache
-            .lock()
-            .unwrap()
-            .sims
-            .insert((name.to_string(), preview), sim.clone());
-        Ok(sim)
-    }
-
-    /// The simulation file a run uses, as text. Specs are passed through as
-    /// written, so keys this gamma does not know (a newer lightsim's) reach the
-    /// worker; a preview the hub coarsens itself changes only `mesh` and
-    /// `run_time` of the original JSON.
-    pub fn sim_text(&self, name: &str, preview: bool) -> Result<String> {
-        let p = self.snapshot();
-        let cfg = p.sim(name)?;
-        let path = p.path(&cfg.spec);
-        if !preview {
-            return Ok(std::fs::read_to_string(&path)?);
+        let text = std::fs::read_to_string(&file)?;
+        let stack = self.stack();
+        let fitted = stack
+            .as_ref()
+            .is_some_and(|s| s.materials.iter().any(|m| m.dispersion.is_some()));
+        if !fitted && !coarsen {
+            return Ok(text);
         }
-        let built = p.path(&preview_spec_rel(&cfg.spec));
-        let scaled = self.sim(name, true)?;
-        if built.is_file() {
-            let text = std::fs::read_to_string(&built)?;
-            if let Ok(sim) = Simulation::from_json(&text) {
-                if sim == *scaled {
-                    return Ok(text);
+        let mut spec: Value = serde_json::from_str(&text)?;
+        if let Some(stack) = stack {
+            for material in &stack.materials {
+                let Some(d) = &material.dispersion else {
+                    continue;
+                };
+                let same = |n: &str| n.eq_ignore_ascii_case(&material.name);
+                let used = spec["background"]
+                    .as_str()
+                    .filter(|n| same(n))
+                    .or_else(|| {
+                        spec["structures"]
+                            .as_array()?
+                            .iter()
+                            .find_map(|s| s["medium"].as_str().filter(|n| same(n)))
+                    })
+                    .map(str::to_owned);
+                if spec.get("media").is_none() {
+                    spec["media"] = json!([]);
+                }
+                let media = spec["media"]
+                    .as_array_mut()
+                    .context("simulation media must be an array")?;
+                let medium =
+                    |name: &str| json!({"name":name, "eps":vec![d.eps_inf; 3], "poles":d.poles});
+                if let Some(m) = media
+                    .iter_mut()
+                    .find(|m| m["name"].as_str().is_some_and(same))
+                {
+                    *m = medium(m["name"].as_str().unwrap());
+                } else if let Some(n) = used {
+                    media.push(medium(&n));
                 }
             }
         }
-        let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
-        let sv = serde_json::to_value(&*scaled)?;
-        v["mesh"] = sv["mesh"].clone();
-        v["run_time"] = sv["run_time"].clone();
-        Ok(serde_json::to_string(&v)?)
+        if coarsen {
+            let sim = Simulation::from_json(&serde_json::to_string(&spec)?)?;
+            if has_mode_profiles(&sim) {
+                bail!(
+                    "simulation {name} solves port modes on its grid, so its preview must be built by its script with a coarser mesh: add [simulation.preview] to gamma.toml and build (the script reads gamma_pic.mesh_scale())"
+                );
+            }
+            let (mesh, time) = cfg
+                .preview
+                .as_ref()
+                .map(|p| (p.mesh_scale, p.run_time_scale))
+                .unwrap_or((2., 1.));
+            let scaled = gamma_sim::setup::preview(&sim, mesh, time);
+            spec["mesh"] = json!(scaled.mesh);
+            spec["run_time"] = json!(scaled.run_time);
+        }
+        Ok(serde_json::to_string(&spec)?)
     }
 
     /// Run a generator script with the project's interpreter.

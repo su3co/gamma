@@ -17,3 +17,5 @@ __pycache__/
 *.egg-info/
 !/tests/fixtures/*/build/
 /python/build/
+/.work/
+*.[Uu][Pp][Ff]

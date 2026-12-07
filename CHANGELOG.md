@@ -5,6 +5,18 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+- DFT studies run Quantum ESPRESSO and phonopy on crystals and slabs.
+  Studies displays electronic bands, gaps, DOS, optical constants, phonon
+  bands and Γ frequencies. The hub, CLI, MCP and Studies view can fit an
+  optical run to a dispersive material for lightsim. Gapped materials use
+  the clamped-ion DFPT tensor to normalize the independent-particle spectrum,
+  and absorb nothing below their first vertical transition (where the
+  spectrum holds only its broadening), so a transparent material reaches
+  lightsim without loss. Studies reports the method, scale and raw f-sum
+  ratio. Optical meshes use half-step shifts by default. Each solver log has
+  a configurable size limit.
+  The silicon example includes measured comparisons and a CPU FDTD run.
+
 ## [0.2.0] - 2026-12-07
 
 The first release with installable packages: a signed and notarised app for

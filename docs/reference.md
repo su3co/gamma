@@ -207,7 +207,7 @@ gamma engines
 
 ### `gamma study`
 
-Studies of other engines (atomsim: structures and MEMS; electronsim: circuits): list them, show one, run it
+List, inspect and run studies of structures, electronic circuits and crystal materials
 
 ```text
 gamma study [<NAME>] [OPTIONS]
@@ -219,6 +219,10 @@ gamma study [<NAME>] [OPTIONS]
 | `--run` | Run the study and print a summary of its results |
 | `--device <DEVICE>` | Device of an atomsim run (cpu, cuda:0, vulkan:0, metal:0, auto); default: the study's own |
 | `--results` | Print the summary of the latest run instead of what the study contains |
+| `--material <MATERIAL>` | Fit the dielectric response and write this material to the project stack |
+| `--min-nm <MIN_NM>` | Shortest wavelength in the material fit (nm) |
+| `--max-nm <MAX_NM>` | Longest wavelength in the material fit (nm) |
+| `--run-id <RUN_ID>` | Finished DFT run to fit (default is the latest) |
 | `--field <FIELD>` | Cut a field of the latest atomsim run (u, modes, temperature, ...): its range on one plane |
 | `--cut <KEY=VALUE>` | With --field: key=value among index (a mode, from 0), part (magnitude, x, y, z, re, im), normal (x, y, z), position (node or element along the normal), run |
 
@@ -463,7 +467,7 @@ gamma stop
 
 ## MCP tools
 
-`gamma mcp` serves 51 tools to an agent over standard input and output (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it makes them. Lengths are in µm unless a description says otherwise.
+`gamma mcp` serves 52 tools to an agent over standard input and output (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it makes them. Lengths are in µm unless a description says otherwise.
 
 ### `project_info`
 
@@ -718,19 +722,19 @@ Write a run's S-parameters to a file in the run's folder, in a format other tool
 
 ### `engines_list`
 
-Every solver gamma knows and the gamma.toml entry that runs it: lightsim FDTD ([[simulation]]), quantum light in circuits ([[circuit]]), atomsim for structures and MEMS and electronsim for electronic circuits ([[study]]). For each: what it simulates, whether gamma can run it, whether its program is installed here, and its version.
+Every solver gamma knows and the gamma.toml entry that runs it: lightsim FDTD ([[simulation]]), quantum light in circuits ([[circuit]]), atomsim for structures and MEMS, electronsim for electronic circuits and DFT for materials ([[study]]). For each: what it simulates, whether gamma can run it, whether its program is installed here, and its version.
 
 No parameters.
 
 ### `study_list`
 
-Studies of the project run by other engines: atomsim (structures and MEMS: a JSON study file) and electronsim (electronic circuits: a SPICE netlist with its analyses). For each: engine, file, whether the file exists, number of runs; and whether each engine is installed.
+Studies of the project run by other engines: atomsim (structures and MEMS: a JSON study file), electronsim (electronic circuits: a SPICE netlist) and DFT (a crystal or film in TOML). For each: engine, file, whether the file exists, number of runs; and whether each engine is installed.
 
 No parameters.
 
 ### `study_view`
 
-What one study contains, without running it. atomsim: study type and settings, grid, bodies and materials, terminals. electronsim: title, element counts, subcircuits, models, parameters, included files and analyses.
+What one study contains, without running it. atomsim: study type and settings, grid, bodies and materials, terminals. electronsim: title, element counts, subcircuits, models, parameters, included files and analyses. DFT: structure, calculations and settings.
 
 | Parameter | Type | Meaning |
 |---|---|---|
@@ -738,7 +742,7 @@ What one study contains, without running it. atomsim: study type and settings, g
 
 ### `study_run`
 
-Run a study with its engine (when installed) and wait for it; returns the run id and a summary of the results as tables and plots (atomsim: frequencies, masses, capacitances, bias sweeps; electronsim: operating point, sweeps, frequency responses in dB, transients, noise). Fields of an atomsim run are kept as .npy and VTK files in the run's folder.
+Run a study with its engine (when installed) and wait for it; returns the run id and a summary of the results as tables and plots (atomsim: frequencies, masses, capacitances, bias sweeps; electronsim: operating point, sweeps, frequency responses in dB, transients, noise. DFT: electronic bands, DOS, optics and phonons). Fields of an atomsim run are kept as .npy and VTK files in the run's folder.
 
 | Parameter | Type | Meaning |
 |---|---|---|
@@ -753,6 +757,18 @@ Results of a study's run (the latest by default), summarised as tables and plots
 |---|---|---|
 | `name` | string, required | study name |
 | `run` | string | run id (default: the latest) |
+
+### `study_material`
+
+Fit a passive Lorentz medium to the mean diagonal dielectric response of a DFT run. Write the named material in the project stack and return the fit error. Existing materials with that name are updated. Wavelengths are in nm.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `material` | string, required | stack material name |
+| `max_nm` | number, required | longest fit wavelength in nm |
+| `min_nm` | number, required | shortest fit wavelength in nm |
+| `name` | string, required | DFT study |
+| `run` | string | finished run id, defaults to the latest |
 
 ### `study_field`
 

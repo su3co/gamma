@@ -10,6 +10,7 @@ import { paintMap } from "../lib/colormap";
 import { renderSummary } from "./circuit";
 
 const ABOUT: Record<string, string> = {
+  dft: "crystal and film materials with Quantum ESPRESSO and phonopy",
   atomsim: "structures and MEMS: mechanics, modes, electrostatic actuation, piezoelectricity, heat, acoustics",
   electronsim: "electronic circuits: SPICE analyses, transmission lines, S-parameter blocks",
 };
@@ -54,27 +55,59 @@ export class StudiesView {
           status.textContent = `done in ${fmt(r.info?.seconds ?? 0, 2)} s (${r.run})`;
           renderSummary(results, r.summary);
           fieldMaps(results, k.name, r.run, r.fields);
+          if (r.optics) materialForm(results, k.name, r.run);
         } catch (e: any) { status.textContent = ""; toast(e.message, "err", 12000); }
         finally { clearInterval(tick); run.disabled = false; }
       });
       box.append(
-        el("div", { class: "grid2" }, ...(k.engine === "atomsim" ? structure(k.name, view) : netlist(view))),
+        el("div", { class: "grid2" }, ...(k.engine === "atomsim" ? structure(k.name, view) : k.engine === "dft" ? crystal(view) : netlist(view))),
         el("div", { class: "actions" }, run, k.engine === "atomsim" ? device : null, status),
         results);
       const last = await store.hub.get(store.p(`/studies/${enc(k.name)}/results`)).catch(() => null);
-      if (last?.summary) { status.textContent = `latest run ${last.run}${last.info?.seconds !== undefined ? ` · ${fmt(last.info.seconds, 2)} s` : ""}${last.info?.device ? ` · ${last.info.device}` : ""}`; renderSummary(results, last.summary); fieldMaps(results, k.name, last.run, last.fields); }
+      if (last?.summary) { status.textContent = `latest run ${last.run}${last.info?.seconds !== undefined ? ` · ${fmt(last.info.seconds, 2)} s` : ""}${last.info?.device ? ` · ${last.info.device}` : ""}`; renderSummary(results, last.summary); fieldMaps(results, k.name, last.run, last.fields); if (last.optics) materialForm(results, k.name, last.run); }
     }
     const state = engines.map((e) => `${e.engine} ${e.available ? (e.version ?? "") + " is installed" : "is not installed"} (${ABOUT[e.engine] ?? ""})`).join("; ");
     const missing = engines.filter((e) => !e.available).map((e) => e.engine);
     this.root.replaceChildren(
       el("h1", {}, "Studies"),
-      el("p", { class: "lede" }, "What the chip is made of besides light: its structures and MEMS in atomsim, its electronics in electronsim. The results connect: the reduced-order model of a structure is a subcircuit for the circuit simulator, and S-parameters travel as Touchstone files."),
-      el("p", { class: "serif" }, state ? state + "." : "", missing.length ? ` A study of an engine that is not installed (${missing.join(", ")}) can be read but not run: install it with pip (pip install ${missing.join(" ")}) in the project's Python environment or on PATH.` : ""),
-      ...(items.length ? items : [el("p", { class: "serif muted" }, "This project has no studies. Add one under [[study]] in gamma.toml: engine = \"atomsim\" with a JSON study file, or engine = \"electronsim\" with a SPICE netlist.")]));
+      el("p", { class: "lede" }, "Study the chip’s structures, electronics and materials. A DFT optical run can supply the material for a lightsim simulation."),
+      el("p", { class: "serif" }, state ? state + "." : "", missing.length ? ` To run missing engines, install ${missing.map(m => m === "dft" ? "Quantum ESPRESSO and gamma-pic[dft]" : m).join(", ")} in the project environment.` : ""),
+      ...(items.length ? items : [el("p", { class: "serif muted" }, "This project has no studies. Add one under [[study]] in gamma.toml: engine = \"atomsim\" with a JSON study file, or engine = \"electronsim\" with a SPICE netlist, or engine = \"dft\" with a TOML material study.")]));
   }
 }
 
 const row = (a: string, b: string) => el("tr", {}, el("td", {}, a), el("td", { class: "mono small" }, b));
+
+function crystal(v: any): HTMLElement[] {
+  const s = v.structure;
+  const source = s.file ?? [s.element, s.prototype, s.a_angstrom && `${s.a_angstrom} Å`].filter(Boolean).join(" · ");
+  return [el("table", { class: "data" }, row("Structure", source), row("Calculations", v.calculations.join(", ")),
+    s.vacuum_angstrom ? row("Slab vacuum", `${s.vacuum_angstrom} Å`) : null,
+    v.settings?.k_grid ? row("k-grid", v.settings.k_grid.join(" × ")) : null)];
+}
+
+function materialForm(box: HTMLElement, study: string, run: string) {
+  const reference = (store.stack?.wavelength_um ?? 1.55) * 1000;
+  const name = el("input", { value: study, required: true, "aria-label": "Material name" });
+  const limit = (n: number) => el("input", { type: "number", min: "0", step: "any", required: true, value: String(n), style: {width: "6em"} });
+  const low = limit(Math.round(reference * 0.8)), high = limit(Math.round(reference * 1.15));
+  const submit = el("button", { type: "submit", class: "link accent" }, "Use as material");
+  const status = el("span", { class: "mono small", role: "status" });
+  const form = el("form", { class: "actions" }, el("label", {}, "Stack material ", name),
+    el("label", {}, "From (nm) ", low), el("label", {}, "To (nm) ", high), submit, status);
+  form.onsubmit = async e => {
+    e.preventDefault();
+    submit.disabled = true;
+    status.textContent = "Fitting…";
+    try {
+      const result = await store.hub.post(store.p(`/studies/${enc(study)}/material`),
+        { run, material: name.value, min_nm: low.valueAsNumber, max_nm: high.valueAsNumber });
+      status.textContent = `Saved ${result.material} · RMS error in ε ${fmt(result.fit.rms_epsilon, 5)}`;
+    } catch (e: any) { status.textContent = e.message; }
+    finally { submit.disabled = false; }
+  };
+  box.append(form);
+}
 
 const PLANES: [string, string][] = [["z", "x-y plane"], ["y", "x-z plane"], ["x", "y-z plane"]];
 
