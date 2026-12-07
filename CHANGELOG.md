@@ -60,6 +60,11 @@ on GitHub; every update is checked against gamma's update key.
   for. The panel shows bold and code in replies, names the gamma tools an
   agent calls from code, folds long thoughts, and a message sent while the
   agent is still starting waits for it instead of starting a second one.
+- A Notes view: the project's Markdown files (README first) with their
+  tables and pictures, links between notes, and editing in place (saved into
+  the project; the next checkpoint keeps it). Pictures and documents come
+  from `GET /api/p/{id}/raw`, which serves a project file as itself,
+  sandboxed so that an SVG or HTML file runs nothing.
 - A PDK view and tools for gdsfactory's process design kits: the open kits
   (CORNERSTONE `cspdk.si220`, `si340`, `si500`, `sin200`, `sin300`,
   `ge_on_si`, `si_sus`; SiEPIC EBeam `ubcpdk`; the generic kit; the quantum
@@ -120,6 +125,10 @@ on GitHub; every update is checked against gamma's update key.
   commands, leads back to the start page (open a folder, create a project,
   recent projects): the window reopened the last project every time, with no
   way to open another.
+- Events reach every open window in the order of their numbers. Two parts
+  of the hub logging at the same moment (an answer to an agent's question
+  and the agent's next message) could reach a window out of order, and the
+  window then never received the earlier one.
 - The window opens no larger than the screen it opens on: at 1440 x 900 it
   ran off a 1366 x 768 or 1280 x 800 screen. The panels of the window fit at
   1280 px wide (with Windows' fonts and controls the agent panel ran past

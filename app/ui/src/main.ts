@@ -15,12 +15,13 @@ import { StudiesView } from "./views/studies";
 import { FilmsView } from "./views/films";
 import { PdksView } from "./views/pdks";
 import { HistoryView } from "./views/history";
+import { NotesView } from "./views/notes";
 import { Tree } from "./panels/tree";
 import { Inspector } from "./panels/inspector";
 import { AgentPanel } from "./panels/agent";
 import { openSettings, startupUpdateCheck, markHealthy } from "./settings";
 
-const TABS: [Tab, string][] = [["layout", "Layout"], ["3d", "3-D"], ["setup", "Set-up"], ["run", "Run"], ["results", "Results"], ["circuit", "Circuit"], ["studies", "Studies"], ["films", "Films"], ["pdks", "PDKs"], ["history", "History"]];
+const TABS: [Tab, string][] = [["layout", "Layout"], ["3d", "3-D"], ["setup", "Set-up"], ["run", "Run"], ["results", "Results"], ["circuit", "Circuit"], ["studies", "Studies"], ["films", "Films"], ["pdks", "PDKs"], ["history", "History"], ["notes", "Notes"]];
 
 async function boot() {
   document.documentElement.dataset.theme = store.theme;
@@ -131,7 +132,7 @@ async function openProject(project: any, hubInfo: any) {
   const app = document.getElementById("app")!;
   const nav = el("nav", { class: "tabs", role: "tablist", "aria-label": "Views" });
   const tabs = TABS.map(([t, label], i) => {
-    const a = el("a", { role: "tab", tabindex: "0", "aria-selected": "false", "data-tab": t, onclick: () => store.setTab(t), onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") store.setTab(t); } }, label, el("span", { class: "key" }, String((i + 1) % 10)));
+    const a = el("a", { role: "tab", tabindex: "0", "aria-selected": "false", "data-tab": t, onclick: () => store.setTab(t), onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") store.setTab(t); } }, label, i < 10 ? el("span", { class: "key" }, String((i + 1) % 10)) : null);
     nav.append(a);
     return a;
   });
@@ -183,7 +184,7 @@ async function openProject(project: any, hubInfo: any) {
   app.replaceChildren(header, el("main", { class: "work" }, el("aside", { class: "left" }, tree.root), view, el("aside", { class: "right" }, inspector.root, agent.root)), status, bar);
   showPane("view");
 
-  const views = { layout: new LayoutView(), "3d": new View3D(), setup: new SetupView(), run: new RunView(), results: new ResultsView(), circuit: new CircuitView(), studies: new StudiesView(), films: new FilmsView(), pdks: new PdksView(), history: new HistoryView() };
+  const views = { layout: new LayoutView(), "3d": new View3D(), setup: new SetupView(), run: new RunView(), results: new ResultsView(), circuit: new CircuitView(), studies: new StudiesView(), films: new FilmsView(), pdks: new PdksView(), history: new HistoryView(), notes: new NotesView() };
   const show = (t: Tab) => {
     picker.value = t;
     tabs.forEach((a) => a.setAttribute("aria-selected", String(a.dataset.tab === t)));
@@ -199,6 +200,7 @@ async function openProject(project: any, hubInfo: any) {
     if (t === "films") views.films.load();
     if (t === "pdks") views.pdks.load();
     if (t === "history") views.history.load();
+    if (t === "notes") views.notes.load();
     localStorage.setItem("gamma-tab", t);
   };
   store.on("open-view", () => showPane("view"));

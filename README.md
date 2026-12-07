@@ -33,8 +33,9 @@ you use, and every view follows its edits as it makes them.
   films of the chip with light travelling through it (rendered by
   [pic4D](https://github.com/su3co/pic4D) in Blender), and the cells of
   gdsfactory's open PDKs (CORNERSTONE, SiEPIC EBeam, the generic kit, the
-  quantum kit, open CMOS processes). WebGL2 rendering keeps large layouts
-  interactive.
+  quantum kit, open CMOS processes), and the project's notes (its Markdown
+  files with their tables and pictures, editable in place). WebGL2 rendering
+  keeps large layouts interactive.
 - **Three engines, one project**: lightsim for light (FDTD in process, and
   circuits of quantum light), atomsim for structures and MEMS (modes,
   electrostatic actuation and pull-in, piezoelectricity, heat, acoustics,

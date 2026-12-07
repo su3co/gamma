@@ -163,6 +163,7 @@ pub fn router(hub: Hub) -> Router {
         .route("/api/p/{id}", get(project_info))
         .route("/api/p/{id}/files", get(files))
         .route("/api/p/{id}/file", get(file_get).put(file_put))
+        .route("/api/p/{id}/raw", get(file_raw))
         .route("/api/p/{id}/build", post(build))
         .route("/api/p/{id}/autobuild", post(autobuild))
         .route("/api/p/{id}/layout", get(layout))
@@ -637,6 +638,64 @@ async fn file_get(State(hub): State<Hub>, Path(id): Path<String>, Query(q): Q) -
         return Err(bad("file larger than 8 MB"));
     }
     Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], data).into_response())
+}
+
+/// A project file as itself (pictures and documents a page shows): its type from
+/// the name, sandboxed so that an SVG or HTML file runs nothing.
+async fn file_raw(State(hub): State<Hub>, Path(id): Path<String>, Query(q): Q) -> R<Response> {
+    let ps = proj(&hub, &id)?;
+    let p = ps.safe_path(q.get("path").ok_or_else(|| bad("path required"))?)?;
+    // and not through a link to somewhere else
+    let inside = tokio::fs::canonicalize(&p)
+        .await
+        .ok()
+        .zip(tokio::fs::canonicalize(ps.root()).await.ok());
+    if !inside.is_some_and(|(f, r)| f.starts_with(r)) {
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "no such file in the project".into(),
+        ));
+    }
+    let meta = tokio::fs::metadata(&p)
+        .await
+        .map_err(|e| ApiError(StatusCode::NOT_FOUND, format!("{}: {e}", p.display())))?;
+    if meta.len() > 64 << 20 {
+        return Err(bad("file larger than 64 MB"));
+    }
+    let data = tokio::fs::read(&p)
+        .await
+        .map_err(|e| ApiError(StatusCode::NOT_FOUND, format!("{}: {e}", p.display())))?;
+    let ext = p
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let mut resp = data.into_response();
+    let h = resp.headers_mut();
+    h.insert(header::CONTENT_TYPE, raw_type(&ext).parse().unwrap());
+    h.insert("x-content-type-options", "nosniff".parse().unwrap());
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox"
+            .parse()
+            .unwrap(),
+    );
+    h.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    Ok(resp)
+}
+
+fn raw_type(ext: &str) -> &'static str {
+    match ext {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "pdf" => "application/pdf",
+        "mp4" => "video/mp4",
+        "json" => "application/json",
+        "md" | "txt" | "py" | "toml" | "csv" | "log" | "tex" | "rs" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
 }
 
 async fn file_put(

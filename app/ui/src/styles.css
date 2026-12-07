@@ -171,6 +171,33 @@ table.data tr[data-click]:hover td { background: var(--ground-2); }
 .pill { font: 11px var(--mono); padding: 1px 6px; border-radius: 9px; border: 1px solid var(--rule); color: var(--ink-2); }
 .pill.done { color: var(--ok); border-color: var(--ok); } .pill.failed { color: var(--err); border-color: var(--err); } .pill.running { color: var(--warn); border-color: var(--warn); }
 
+/* notes: the project's Markdown files */
+.notes-wrap { display: grid; grid-template-columns: 1fr; gap: 26px; max-width: 1180px; }
+.notes-wrap.with-files { grid-template-columns: 210px minmax(0, 1fr); }
+.notes-files { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; align-self: start; max-height: calc(100vh - 140px); overflow: auto; }
+.notes-files a { font: 12px var(--mono); color: var(--ink-2); text-decoration: none; padding: 3px 6px; border-radius: 3px; overflow-wrap: anywhere; }
+.notes-files a:hover { background: var(--ground-2); }
+.notes-files a.on { color: var(--ink); background: var(--ground-3); }
+.notes-head { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--hair); padding-bottom: 6px; margin-bottom: 8px; }
+.notes-main { min-width: 0; }
+.markdown { font-family: var(--serif); font-size: 15px; line-height: 1.55; max-width: 78ch; color: var(--ink); }
+.markdown h1 { font: 800 28px var(--sans); letter-spacing: -0.03em; margin: 10px 0 8px; }
+.markdown h2 { font: 800 19px var(--sans); letter-spacing: -0.015em; margin: 28px 0 8px; }
+.markdown h3 { font: 700 15px var(--sans); margin: 20px 0 6px; }
+.markdown p, .markdown li { color: var(--ink-2); }
+.markdown a { color: var(--select, var(--ink)); }
+.markdown code { font: 13px var(--mono); background: var(--ground-2); padding: 0 4px; border-radius: 3px; }
+.markdown pre { background: var(--ground-2); border: 1px solid var(--hair); border-radius: 4px; padding: 10px 12px; overflow: auto; max-height: 520px; }
+.markdown pre code { background: none; padding: 0; font-size: 12px; line-height: 1.45; }
+.markdown img { display: block; max-width: 100%; height: auto; margin: 12px 0 4px; background: #fff; border-radius: 3px; }
+.markdown table { border-collapse: collapse; font: 13px var(--sans); margin: 10px 0 16px; display: block; overflow-x: auto; max-width: 100%; }
+.markdown th, .markdown td { border-bottom: 1px solid var(--hair); padding: 5px 10px 5px 0; text-align: left; vertical-align: top; }
+.markdown th { color: var(--ink-3); font-weight: 700; white-space: nowrap; }
+.markdown blockquote { margin: 10px 0; padding-left: 12px; border-left: 3px solid var(--rule); color: var(--ink-3); }
+.notes-editor { display: flex; flex-direction: column; gap: 8px; }
+.notes-edit { width: 100%; min-height: 60vh; font: 13px/1.5 var(--mono); background: var(--ground-2); color: var(--ink); border: 1px solid var(--rule); border-radius: 4px; padding: 10px 12px; resize: vertical; }
+@media (max-width: 760px) { .notes-wrap.with-files { grid-template-columns: 1fr; } .notes-files { position: static; max-height: 160px; } }
+
 .palette { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: grid; justify-items: center; align-items: start; padding-top: 12vh; z-index: 50; }
 .palette > div { width: min(560px, 90vw); background: var(--ground); border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
 .palette input { width: 100%; border: 0; border-bottom: 1px solid var(--rule); background: var(--ground); padding: 12px 14px; font-size: 15px; outline: none; }

@@ -7,7 +7,7 @@
 // `npx playwright install chromium`).
 import { chromium } from "../../app/ui/node_modules/playwright-core/index.mjs";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, existsSync, mkdirSync, cpSync, writeFileSync, chmodSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, mkdirSync, cpSync, writeFileSync, chmodSync, openSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -19,6 +19,13 @@ const work = mkdtempSync(join(tmpdir(), "gamma-ui-"));
 const src = process.env.GAMMA_UI_PROJECT || join(root, "tests/fixtures/wire");
 const project = join(work, "project");
 cpSync(src, project, { recursive: true, filter: (p) => !p.includes("/.gamma/local") && !p.includes("/results/") });
+// notes for the Notes view: Markdown with a table, a link to another note and a picture in the project
+if (!existsSync(join(project, "README.md"))) {
+  mkdirSync(join(project, "notes"), { recursive: true });
+  writeFileSync(join(project, "README.md"), "# Wire notes\n\nA straight wire. See [the measurements](notes/measured.md).\n\n| Width | Loss |\n|---|---|\n| 0.5 µm | 2 dB/cm |\n\n![The wire](notes/wire.svg)\n");
+  writeFileSync(join(project, "notes/measured.md"), "# Measured\n\nNothing measured yet.\n");
+  writeFileSync(join(project, "notes/wire.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="40"><rect x="0" y="15" width="200" height="10" fill="#d9a441"/><script>window.top.pwned=1</script></svg>');
+}
 const env = { ...process.env, GAMMA_RUNTIME_DIR: join(work, "rt"), GAMMA_DATA_DIR: join(work, "data"), GAMMA_CONFIG_DIR: join(work, "cfg") };
 // films: without pic4D and Blender here (GAMMA_PIC4D, PIC4D_BLENDER), stand-ins that write frames
 // as Blender does (a picture of the layout), so the Films view shows a render and its player
@@ -36,11 +43,14 @@ while [ $i -le $((fps * seconds)) ]; do f=$(printf '%s/frames/frame_%04d.png' "$
 // an agent that speaks the Agent Client Protocol (a stand-in in Node): a plan, a message and an
 // edit it asks permission for, so the conversation panel shows its question and the answer
 const acpAgent = join(work, "acp-agent.mjs");
+const acpLog = join(work, "acp-agent.log");
 writeFileSync(acpAgent, `import { createInterface } from "node:readline";
+import { appendFileSync } from "node:fs";
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 const up = (u) => out({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "s1", update: u } });
 let prompt = null;
 for await (const line of createInterface({ input: process.stdin })) {
+  appendFileSync(${JSON.stringify(acpLog)}, line.slice(0, 200) + "\\n");
   const m = JSON.parse(line);
   if (m.method === "initialize") out({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: 1, agentCapabilities: {}, agentInfo: { name: "smoke-agent", version: "0.0.1" }, authMethods: [] } });
   else if (m.method === "session/new") out({ jsonrpc: "2.0", id: m.id, result: { sessionId: "s1" } });
@@ -61,7 +71,8 @@ mkdirSync(join(work, "cfg"), { recursive: true });
 writeFileSync(join(work, "cfg", "config.toml"), `projects = ${JSON.stringify(join(work, "projects"))}\n\n[agent]\n\n[[agent.acp]]\nid = "smoke-acp"\nname = "Smoke agent"\ncommand = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(acpAgent)}]\n`);
 const gamma = join(root, "target/release/gamma");
 const tHub = Date.now();
-const hub = spawn(gamma, ["hub", "--port", "0", "--ui", join(root, "app/ui/dist")], { env, stdio: "ignore" });
+const hubLog = join(work, "hub.log");
+const hub = spawn(gamma, ["hub", "--port", "0", "--ui", join(root, "app/ui/dist")], { env, stdio: ["ignore", openSync(hubLog, "a"), openSync(hubLog, "a")] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let info;
 for (let i = 0; i < 100 && !info; i++) { await sleep(100); if (existsSync(join(work, "rt/hub.json"))) info = JSON.parse(readFileSync(join(work, "rt/hub.json"), "utf8")); }
@@ -120,6 +131,13 @@ for (const theme of ["dark", "light"]) {
   const open = new Map();
   page.on("request", (r) => open.set(r, r.url().replace(/^https?:\/\/[^/]+/, "").replace(/[?&]token=[^&]*/, "")));
   page.on("requestfinished", (r) => open.delete(r));
+  // the last events the page received over its event stream (for the agent check's report)
+  const frames = [];
+  page.on("websocket", (ws) => {
+    frames.push(`open ${ws.url().replace(/token=[^&]*/, "token=…")}`);
+    ws.on("framereceived", (f) => { try { const e = JSON.parse(f.payload); frames.push(`${e.seq} ${e.kind}`); } catch { frames.push("?"); } if (frames.length > 30) frames.shift(); });
+    ws.on("close", () => frames.push("closed"));
+  });
   page.on("requestfailed", (r) => open.delete(r));
   page.on("response", (r) => { if (r.status() >= 400) errors.push(`${theme}: ${r.status()} ${r.url().replace(/token=[0-9a-f]+/, "token=…")}`); });
   await page.addInitScript((t) => { localStorage.setItem("gamma-theme", t); localStorage.setItem("gamma-tab", "layout"); }, theme);
@@ -164,6 +182,20 @@ for (const theme of ["dark", "light"]) {
     if (!shown.titles.includes("wave")) { failed = true; console.log(`FAIL ${theme}: film wave is not listed (${shown.titles.join(", ")})`); }
     if (!shown.loaded && !shown.video) { failed = true; console.log(`FAIL ${theme}: the render of film wave is not shown`); }
   }
+  // the notes: README rendered with its table and picture (whose script does not run), a link to another note
+  {
+    await page.click('a[data-tab="notes"]');
+    const shown = await page.waitForFunction(() => {
+      const img = document.querySelector(".markdown img");
+      return document.querySelector(".markdown h1")?.textContent === "Wire notes" && document.querySelector(".markdown table") && img?.complete && img.naturalWidth > 0;
+    }, null, { timeout: 15000 }).catch(() => null);
+    if (!shown) { failed = true; console.log(`FAIL ${theme}: the notes are not shown with their table and picture`); }
+    if (await page.evaluate(() => window.pwned)) { failed = true; console.log(`FAIL ${theme}: a picture's script ran`); }
+    await page.screenshot({ path: join(out, `notes-${theme}.png`) });
+    await page.click(".markdown a");
+    const linked = await page.waitForFunction(() => document.querySelector(".markdown h1")?.textContent === "Measured", null, { timeout: 10000 }).catch(() => null);
+    if (!linked) { failed = true; console.log(`FAIL ${theme}: the link to another note does not open it`); }
+  }
   // an ACP agent in the conversation panel: its question answered with a button
   if (theme === "dark") {
     await page.keyboard.press("1");
@@ -185,7 +217,17 @@ for (const theme of ["dark", "light"]) {
         const inflight = [...open.values()].slice(0, 8);
         const done = await page.waitForFunction(() => /Done: the notes are written\./.test(document.querySelector(".agent .log")?.textContent ?? ""), null, { timeout: 20000 }).catch(() => null);
         const panel = await page.evaluate(() => ({ plan: document.querySelectorAll(".agent .msg.plan > div").length, answer: document.querySelector(".agent .msg.ask")?.textContent ?? "", bold: document.querySelector(".agent .msg.assistant b")?.textContent ?? "" }));
-        if (!done || panel.plan !== 2 || !panel.answer.includes("→ Allow once") || panel.bold !== "port:o1") { failed = true; console.log(`FAIL ${theme}: the agent's turn did not finish as asked (${JSON.stringify({ ...panel, clicked, inflight, reply: await answer })})`); }
+        if (!done || panel.plan !== 2 || !panel.answer.includes("→ Allow once") || panel.bold !== "port:o1") {
+          failed = true;
+          console.log(`FAIL ${theme}: the agent's turn did not finish as asked (${JSON.stringify({ ...panel, clicked, inflight, reply: await answer })})`);
+          // what the hub logged, what the agent read, what the hub said
+          const ev = await api(`/api/p/${opened.id}/events?limit=12`).catch((e) => [String(e)]);
+          console.log("  hub events:", ev.map((e) => `${e.seq} ${e.kind} ${JSON.stringify(e.data).slice(0, 80)}`).join("\n    "));
+          console.log("  page received:", frames.slice(-16).join(", "));
+          console.log("  agent status:", JSON.stringify(await api(`/api/p/${opened.id}/agent`).catch((e) => String(e))).slice(0, 300));
+          console.log("  agent read:\n    " + (existsSync(acpLog) ? readFileSync(acpLog, "utf8").trim().split("\n").slice(-6).join("\n    ") : "nothing"));
+          console.log("  hub log:\n    " + readFileSync(hubLog, "utf8").trim().split("\n").slice(-10).join("\n    "));
+        }
         await page.screenshot({ path: join(out, `agent-${theme}.png`) });
       }
     }

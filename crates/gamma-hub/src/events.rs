@@ -77,13 +77,16 @@ impl EventLog {
         if n > 20_000 {
             ev.drain(0..n - 10_000);
         }
-        drop(ev);
+        // broadcast before letting go of the log, so that subscribers get the events in
+        // the order of their numbers (an event stream skips numbers it has passed)
         let _ = self.tx.send(e.clone());
+        drop(ev);
         e
     }
 
     /// Broadcast without logging.
     pub fn ephemeral(&self, actor: &str, kind: &str, data: Value) {
+        let _order = self.events.lock().unwrap();
         let _ = self.tx.send(Event {
             seq: 0,
             time: now(),
@@ -126,5 +129,33 @@ mod tests {
         let l = EventLog::open(p).unwrap();
         assert_eq!(l.last_seq(), 2);
         assert_eq!(l.since(1, None).len(), 1);
+    }
+
+    /// Several threads logging at once: a subscriber gets every event, in the
+    /// order of their numbers (an event stream skips numbers it has passed).
+    #[test]
+    fn broadcast_in_order() {
+        let d = tempfile::tempdir().unwrap();
+        let l = std::sync::Arc::new(EventLog::open(d.path().join("events.jsonl")).unwrap());
+        let mut rx = l.subscribe();
+        let threads: Vec<_> = (0..8)
+            .map(|t| {
+                let l = l.clone();
+                std::thread::spawn(move || {
+                    for i in 0..200 {
+                        l.push("t", "e", serde_json::json!({"t": t, "i": i}));
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        let mut last = 0;
+        for _ in 0..1600 {
+            let e = rx.try_recv().unwrap();
+            assert_eq!(e.seq, last + 1, "event {} after {last}", e.seq);
+            last = e.seq;
+        }
     }
 }

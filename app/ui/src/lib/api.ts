@@ -53,6 +53,9 @@ export class Hub {
   async post<T = any>(path: string, body: unknown = {}): Promise<T> {
     return (await this.check(await fetch(this.addr.url + path, { method: "POST", headers: this.h({ "Content-Type": "application/json" }), body: JSON.stringify(body) }))).json();
   }
+  async putText<T = any>(path: string, text: string): Promise<T> {
+    return (await this.check(await fetch(this.addr.url + path, { method: "PUT", headers: this.h({ "Content-Type": "text/plain; charset=utf-8" }), body: text }))).json();
+  }
   async put<T = any>(path: string, body: unknown): Promise<T> {
     return (await this.check(await fetch(this.addr.url + path, { method: "PUT", headers: this.h({ "Content-Type": "application/json" }), body: JSON.stringify(body) }))).json();
   }

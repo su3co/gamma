@@ -498,7 +498,11 @@ fn project_cmd(cli: &Cli, cmd: &ProjectCmd) -> Result<()> {
                     m.gamma,
                     m.exported,
                     if m.history {
-                        format!(", history of {} checkpoints", m.checkpoints)
+                        format!(
+                            ", history of {} checkpoint{}",
+                            m.checkpoints,
+                            if m.checkpoints == 1 { "" } else { "s" }
+                        )
                     } else {
                         ", no history".into()
                     },
