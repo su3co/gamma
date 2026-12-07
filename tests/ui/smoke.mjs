@@ -7,7 +7,7 @@
 // `npx playwright install chromium`).
 import { chromium } from "../../app/ui/node_modules/playwright-core/index.mjs";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, existsSync, mkdirSync, cpSync } from "node:fs";
+import { mkdtempSync, readFileSync, existsSync, mkdirSync, cpSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -20,6 +20,19 @@ const src = process.env.GAMMA_UI_PROJECT || join(root, "tests/fixtures/wire");
 const project = join(work, "project");
 cpSync(src, project, { recursive: true, filter: (p) => !p.includes("/.gamma/local") && !p.includes("/results/") });
 const env = { ...process.env, GAMMA_RUNTIME_DIR: join(work, "rt"), GAMMA_DATA_DIR: join(work, "data"), GAMMA_CONFIG_DIR: join(work, "cfg") };
+// films: without pic4D and Blender here (GAMMA_PIC4D, PIC4D_BLENDER), stand-ins that write frames
+// as Blender does (a picture of the layout), so the Films view shows a render and its player
+const frame = join(work, "frame.png");
+if (!env.GAMMA_PIC4D && process.platform !== "win32") {
+  const bin = join(work, "bin");
+  mkdirSync(bin);
+  const sh = (name, body) => { writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, name), 0o755); return join(bin, name); };
+  env.GAMMA_PIC4D = sh("pic4d", `out=; fps=; seconds=
+while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift;; --fps) fps=$2; shift;; --seconds) seconds=$2; shift;; esac; shift; done
+mkdir -p "$out/frames"; i=1
+while [ $i -le $((fps * seconds)) ]; do f=$(printf '%s/frames/frame_%04d.png' "$out" $i); cp '${frame}' "$f"; echo "Saved: '$f'"; i=$((i+1)); done`);
+  env.PIC4D_BLENDER = sh("blender", "echo Blender 4.2.0");
+}
 const gamma = join(root, "target/release/gamma");
 const tHub = Date.now();
 const hub = spawn(gamma, ["hub", "--port", "0", "--ui", join(root, "app/ui/dist")], { env, stdio: "ignore" });
@@ -55,6 +68,17 @@ for (const s of studies.studies ?? []) {
   }
 }
 
+// a film of the run's field, and a short render of it
+let film = null;
+if (sims.length && env.GAMMA_PIC4D) {
+  writeFileSync(frame, Buffer.from(await (await fetch(`${base}/api/p/${opened.id}/render?view=layout&width=640&height=360`, { headers: { Authorization: `Bearer ${info.token}` } })).arrayBuffer()));
+  const f = await api(`/api/p/${opened.id}/films`, { name: "wave", field: sims[0].name });
+  if (f.error) throw new Error(`film: ${f.error}`);
+  const job = await api(`/api/p/${opened.id}/films/wave/render`, { quality: "preview", seconds: 1, fps: 6 });
+  if (job.error) throw new Error(`film render: ${job.error}`);
+  for (let i = 0; i < 1200; i++) { const j = await api(`/api/films/jobs/${job.id}`); if (["done", "failed", "cancelled"].includes(j.status)) { if (j.status !== "done") throw new Error(`film render: ${j.error}`); film = j; break; } await sleep(300); }
+}
+
 await api(`/api/p/${opened.id}/checkpoints`, { message: "First run of the fixture" });
 await api(`/api/p/${opened.id}/comments`, { text: "Transmission looks as expected for a straight wire.", object: "monitor:wire/through" });
 
@@ -76,9 +100,9 @@ for (const theme of ["dark", "light"]) {
   // an open window counts as a client of the hub, which keeps a hub that exits when idle running
   const clients = (await (await fetch(`${base}/api/hub`, { headers: { Authorization: `Bearer ${info.token}` } })).json()).clients;
   if (!(clients >= 1)) { failed = true; console.log(`FAIL ${theme}: the hub counts ${clients} open windows`); }
-  for (const [key, name] of [["1", "layout"], ["2", "3d"], ["3", "setup"], ["4", "run"], ["5", "results"], ["6", "circuit"], ["7", "studies"], ["8", "history"]]) {
+  for (const [key, name] of [["1", "layout"], ["2", "3d"], ["3", "setup"], ["4", "run"], ["5", "results"], ["6", "circuit"], ["7", "studies"], ["8", "films"], ["9", "pdks"], ["0", "history"]]) {
     await page.keyboard.press(key);
-    await sleep(name === "setup" || name === "results" || name === "studies" ? 2500 : 1200);
+    await sleep(name === "setup" || name === "results" || name === "studies" || name === "films" || name === "pdks" ? 2500 : 1200);
     const sel = await page.getAttribute(`nav.tabs a[data-tab="${name}"]`, "aria-selected");
     if (sel !== "true") { failed = true; console.log(`FAIL ${theme} ${name}: tab not selected`); }
     await page.screenshot({ path: join(out, `${name}-${theme}.png`) });
@@ -98,6 +122,17 @@ for (const theme of ["dark", "light"]) {
   if (studyRuns.length && !figures) { failed = true; console.log(`FAIL ${theme}: the studies ran but no result is drawn`); }
   const maps = await page.$$eval('canvas[aria-label^="Fields of"]', (cs) => cs.map((c) => c.parentElement?.querySelector(".cap span")?.textContent ?? ""));
   if (withFields && (maps.length !== withFields || maps.some((t) => !/ to |outside the structure/.test(t)))) { failed = true; console.log(`FAIL ${theme}: ${withFields} runs kept fields but their cuts are not drawn (${JSON.stringify(maps)})`); }
+  // the film and its render, played as a flipbook of its frames (the stand-in makes no video)
+  if (film) {
+    await page.keyboard.press("8");
+    await sleep(1500);
+    const shown = await page.evaluate(() => {
+      const img = document.querySelector('.page img[alt="Film wave"]');
+      return { titles: [...document.querySelectorAll(".page h2")].map((h) => h.textContent), loaded: !!img && img.complete && img.naturalWidth > 0, video: !!document.querySelector('.page video[aria-label="Film wave"]') };
+    });
+    if (!shown.titles.includes("wave")) { failed = true; console.log(`FAIL ${theme}: film wave is not listed (${shown.titles.join(", ")})`); }
+    if (!shown.loaded && !shown.video) { failed = true; console.log(`FAIL ${theme}: the render of film wave is not shown`); }
+  }
   // select a port from the tree and check the inspector follows
   if ((await page.$("nav.tree >> text=o1")) !== null) {
     await page.keyboard.press("1");
@@ -109,7 +144,7 @@ for (const theme of ["dark", "light"]) {
   // on a smaller screen (1280 x 800, as a laptop or a virtual machine) every view still fits: no
   // column of the window runs past its right edge
   await page.setViewportSize({ width: 1280, height: 800 });
-  for (const [key, name] of [["1", "layout"], ["5", "results"], ["7", "studies"]]) {
+  for (const [key, name] of [["1", "layout"], ["5", "results"], ["7", "studies"], ["8", "films"], ["9", "pdks"]]) {
     await page.keyboard.press(key);
     await sleep(1200);
     const over = await page.evaluate(() => {
@@ -136,5 +171,6 @@ const real = errors.filter((e) => !/favicon/.test(e));
 if (real.length) { failed = true; console.log("console errors:\n" + real.join("\n")); }
 console.log(`hub start ${hubStart} ms; ${timings.join("; ")}`);
 console.log(studyRuns.length ? `studies run: ${studyRuns.join(", ")}` : "studies: no engine installed here, files read only");
+console.log(film ? `film: ${film.rendered} frames rendered` : "film: none (no simulation or no pic4D)");
 console.log(failed ? "UI SMOKE TEST FAILED" : `UI smoke test passed; screenshots in ${out}`);
 process.exit(failed ? 1 : 0);

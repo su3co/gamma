@@ -178,7 +178,26 @@ pub fn router(hub: Hub) -> Router {
         .route("/api/p/{id}/studies/{name}", get(study))
         .route("/api/p/{id}/studies/{name}/run", post(study_run))
         .route("/api/p/{id}/studies/{name}/results", get(study_results))
-        .route("/api/p/{id}/studies/{name}/field", get(study_field));
+        .route("/api/p/{id}/studies/{name}/field", get(study_field))
+        .route("/api/p/{id}/films", get(films_list).post(film_create))
+        .route("/api/p/{id}/films/{name}/render", post(film_render))
+        .route("/api/p/{id}/films/{name}/frame", get(film_frame))
+        .route("/api/p/{id}/films/{name}/video", get(film_video))
+        .route("/api/films/jobs", get(film_jobs))
+        .route("/api/films/jobs/{job}", get(film_job))
+        .route("/api/films/jobs/{job}/cancel", post(film_cancel))
+        .route("/api/p/{id}/pdks", get(pdks_list))
+        .route("/api/p/{id}/pdks/use", post(pdk_use))
+        .route("/api/p/{id}/pdks/install", post(pdk_install))
+        .route("/api/p/{id}/pdks/show", post(pdk_show))
+        .route("/api/p/{id}/pdks/{module}", get(pdk_info))
+        .route("/api/p/{id}/pdks/{module}/thumbnails", post(pdk_thumbnails))
+        .route("/api/p/{id}/pdks/{module}/cells/{cell}", get(pdk_cell))
+        .route(
+            "/api/p/{id}/pdks/{module}/cells/{cell}/render",
+            get(pdk_render),
+        )
+        .route("/api/p/{id}/netlist/place", post(netlist_place));
     let mut app = api.with_state(hub.clone());
     if let Some(dir) = &hub.ui_dir {
         app = app.fallback_service(
@@ -1642,4 +1661,591 @@ async fn study_field(
     )
     .map_err(|e| bad(format!("{e:#}")))?;
     Ok(Json(slice))
+}
+
+// --- films (pic4D) ---------------------------------------------------------------
+
+/// The project's films with their renders, and what renders them here.
+async fn films_list(State(hub): State<Hub>, Path(id): Path<String>) -> R<Json<Value>> {
+    use crate::films;
+    let ps = proj(&hub, &id)?;
+    let v = blocking(move || {
+        let p = ps.snapshot();
+        let pic4d = films::find_pic4d(&engine_folders(&hub, Some(&p)));
+        let blender = films::find_blender();
+        let list: Vec<Value> = p
+            .manifest
+            .films
+            .iter()
+            .map(|f| {
+                let mut v = json!(f);
+                v["scene_exists"] = json!(p.path(&f.scene).is_file());
+                v["runs"] = json!(films::runs(&p.root, &f.name));
+                v
+            })
+            .collect();
+        let jobs: Vec<Value> = hub
+            .films
+            .list()
+            .into_iter()
+            .filter(|j| j.project == ps.id)
+            .map(|j| json!(j))
+            .collect();
+        Ok(json!({
+            "films": list,
+            "pic4d": pic4d,
+            "blender": blender.as_ref().map(|b| json!({"path": b, "version": films::blender_version(b)})),
+            "ffmpeg": films::find_ffmpeg().is_some(),
+            "jobs": jobs,
+            "styles": films::STYLES,
+            "cameras": films::CAMERAS,
+            "remotes": hub.remotes(Some(&ps)).iter().map(|r| r.name.clone()).collect::<Vec<_>>(),
+            "simulations": p.manifest.simulations.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
+        }))
+    })
+    .await?;
+    Ok(Json(v))
+}
+
+#[derive(Deserialize, Default)]
+struct FilmNewReq {
+    name: String,
+    #[serde(default)]
+    light: Option<String>,
+    #[serde(default)]
+    field: Option<String>,
+    #[serde(default)]
+    monitor: Option<String>,
+    #[serde(default)]
+    component: Option<String>,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    style: Option<String>,
+    #[serde(default)]
+    camera: Option<String>,
+    #[serde(default)]
+    size: Option<String>,
+    #[serde(default)]
+    seconds: Option<f64>,
+    #[serde(default)]
+    fps: Option<u32>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    overwrite: bool,
+}
+
+async fn film_create(
+    State(hub): State<Hub>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(r): Json<FilmNewReq>,
+) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    let a = actor(&headers);
+    // a field names the simulation; without one the light is drawn along the guides
+    let light = r.light.clone().unwrap_or_else(|| {
+        if r.field.is_some() {
+            "field".into()
+        } else {
+            "path".into()
+        }
+    });
+    let f = crate::films::NewFilm {
+        name: r.name,
+        light,
+        field: r.field,
+        monitor: r.monitor,
+        component: r.component,
+        source: r.source,
+        style: r.style,
+        camera: r.camera,
+        size: r.size,
+        seconds: r.seconds,
+        fps: r.fps,
+        description: r.description.unwrap_or_default(),
+    };
+    let ps2 = ps.clone();
+    let overwrite = r.overwrite;
+    let v = blocking(move || crate::films::create(&ps2, &f, overwrite)).await?;
+    ps.log.push(
+        &a,
+        "film.created",
+        json!({"film": v["film"], "scene": v["scene"]}),
+    );
+    Ok(Json(v))
+}
+
+async fn film_render(
+    State(hub): State<Hub>,
+    Path((id, name)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> R<Json<Value>> {
+    use crate::films;
+    let ps = proj(&hub, &id)?;
+    let ask: Value = if body.is_empty() {
+        json!({})
+    } else {
+        serde_json::from_slice(&body)
+            .map_err(|e| bad(format!("the request body is not JSON: {e}")))?
+    };
+    let p = ps.snapshot();
+    let film = p.film(&name)?.clone();
+    let quality = ask["quality"].as_str().unwrap_or("final").to_string();
+    let settings = films::Settings::resolve(&film, &quality, &ask)?;
+    let host = match ask["host"].as_str().filter(|h| !h.is_empty()) {
+        Some(h) => Some(hub.remote(h, Some(&ps))?),
+        None => None,
+    };
+    let folders = engine_folders(&hub, Some(&p));
+    let req = films::RenderRequest {
+        film: name,
+        quality,
+        settings,
+        host,
+        actor: actor(&headers),
+        pic4d: films::find_pic4d(&folders),
+        blender: films::find_blender(),
+    };
+    Ok(Json(json!(hub.films.submit(ps, req)?)))
+}
+
+/// A render of a film: the one named, else the latest that has frames.
+fn film_run_dir(
+    ps: &ProjectState,
+    name: &str,
+    run: Option<&String>,
+) -> anyhow::Result<std::path::PathBuf> {
+    let p = ps.snapshot();
+    p.film(name)?;
+    let base = crate::films::film_dir(&p.root, name);
+    match run {
+        Some(r) => {
+            if !gamma_core::project::valid_name(r) {
+                anyhow::bail!("bad render reference");
+            }
+            let d = base.join(r);
+            anyhow::ensure!(d.join("run.json").is_file(), "no render {r} of film {name}");
+            Ok(d)
+        }
+        None => crate::films::runs(&p.root, name)
+            .iter()
+            .rev()
+            .find(|r| r["frames_on_disk"].as_u64().unwrap_or(0) > 0)
+            .and_then(|r| r["id"].as_str().map(|id| base.join(id)))
+            .ok_or_else(|| anyhow::anyhow!("film {name} has no rendered frames yet")),
+    }
+}
+
+/// One frame of a render as PNG: `n` a frame number, `poster` (the middle
+/// one, the default), `first` or `latest`.
+async fn film_frame(
+    State(hub): State<Hub>,
+    Path((id, name)): Path<(String, String)>,
+    Query(q): Q,
+) -> R<Response> {
+    let ps = proj(&hub, &id)?;
+    let data = blocking(move || {
+        let dir = film_run_dir(&ps, &name, q.get("run"))?;
+        let frames = crate::films::frames_in(&dir);
+        anyhow::ensure!(!frames.is_empty(), "this render has no frames yet");
+        let n = match q.get("n").map(String::as_str).unwrap_or("poster") {
+            "poster" => frames[frames.len() / 2],
+            "first" => frames[0],
+            "latest" | "last" => frames[frames.len() - 1],
+            s => {
+                let n: usize = s
+                    .parse()
+                    .map_err(|_| anyhow::anyhow!("n is a frame number, poster, first or latest"))?;
+                anyhow::ensure!(
+                    frames.contains(&n),
+                    "frame {n} has not been rendered (frames {} to {})",
+                    frames[0],
+                    frames[frames.len() - 1]
+                );
+                n
+            }
+        };
+        Ok(std::fs::read(crate::films::frame_path(&dir, n))?)
+    })
+    .await?;
+    Ok(png(data))
+}
+
+/// The video of a render (MP4), with byte ranges as players ask for them.
+async fn film_video(
+    State(hub): State<Hub>,
+    Path((id, name)): Path<(String, String)>,
+    Query(q): Q,
+    headers: HeaderMap,
+) -> R<Response> {
+    let ps = proj(&hub, &id)?;
+    let range = headers
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok())
+        .map(String::from);
+    let (status, data, total, start) = blocking(move || {
+        use std::io::{Read, Seek, SeekFrom};
+        let dir = film_run_dir(&ps, &name, q.get("run"))?;
+        let path = dir.join(format!("{name}.mp4"));
+        let mut f = std::fs::File::open(&path).map_err(|_| {
+            anyhow::anyhow!(
+                "no video of this render (frames only: ffmpeg was not installed where it rendered)"
+            )
+        })?;
+        let total = f.metadata()?.len();
+        let (start, end) = match range.as_deref().and_then(|r| r.strip_prefix("bytes=")) {
+            Some(r) => {
+                let (a, b) = r.split_once('-').unwrap_or((r, ""));
+                let start: u64 = if a.is_empty() {
+                    total.saturating_sub(b.parse().unwrap_or(0))
+                } else {
+                    a.parse().unwrap_or(0)
+                };
+                let end: u64 = if a.is_empty() || b.is_empty() {
+                    total.saturating_sub(1)
+                } else {
+                    b.parse::<u64>()
+                        .unwrap_or(total - 1)
+                        .min(total.saturating_sub(1))
+                };
+                anyhow::ensure!(start <= end && start < total, "range not satisfiable");
+                // at most 8 MiB per answer: players ask again for the rest
+                (start, end.min(start + 8 * 1024 * 1024 - 1))
+            }
+            None => (0, total.saturating_sub(1)),
+        };
+        f.seek(SeekFrom::Start(start))?;
+        let mut data = vec![0u8; (end + 1 - start) as usize];
+        f.read_exact(&mut data)?;
+        Ok((
+            if range.is_some() {
+                StatusCode::PARTIAL_CONTENT
+            } else {
+                StatusCode::OK
+            },
+            data,
+            total,
+            start,
+        ))
+    })
+    .await?;
+    let end = start + data.len() as u64 - 1;
+    let mut resp = (status, data).into_response();
+    let h = resp.headers_mut();
+    h.insert(header::CONTENT_TYPE, "video/mp4".parse().unwrap());
+    h.insert(header::ACCEPT_RANGES, "bytes".parse().unwrap());
+    h.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    if status == StatusCode::PARTIAL_CONTENT {
+        h.insert(
+            header::CONTENT_RANGE,
+            format!("bytes {start}-{end}/{total}").parse().unwrap(),
+        );
+    }
+    Ok(resp)
+}
+
+async fn film_jobs(State(hub): State<Hub>, Query(q): Q) -> Json<Value> {
+    Json(json!(
+        hub.films
+            .list()
+            .into_iter()
+            .filter(|j| q.get("project").is_none_or(|p| &j.project == p))
+            .collect::<Vec<_>>()
+    ))
+}
+
+async fn film_job(State(hub): State<Hub>, Path(job): Path<String>) -> R<Json<Value>> {
+    Ok(Json(json!(hub.films.get(&job).ok_or_else(|| ApiError(
+        StatusCode::NOT_FOUND,
+        "no such film render".into()
+    ))?)))
+}
+
+async fn film_cancel(State(hub): State<Hub>, Path(job): Path<String>) -> R<Json<Value>> {
+    Ok(Json(json!(hub.films.cancel(&job)?)))
+}
+
+// --- PDKs (gdsfactory kits) ----------------------------------------------------------
+
+/// Settings of a cell from the query (`settings={"width": 0.5}`).
+fn settings_of(q: &HashMap<String, String>) -> R<Value> {
+    match q.get("settings").filter(|s| !s.trim().is_empty()) {
+        Some(s) => {
+            serde_json::from_str(s).map_err(|e| bad(format!("settings are a JSON object: {e}")))
+        }
+        None => Ok(json!({})),
+    }
+}
+
+fn module_of(p: &gamma_core::Project, m: &str) -> R<String> {
+    let m = if m.is_empty() || m == "active" {
+        crate::pdk::active(p)
+    } else {
+        m.to_string()
+    };
+    if !crate::pdk::valid_module(&m) {
+        return Err(bad(format!("'{m}' is not a Python module name")));
+    }
+    Ok(m)
+}
+
+/// The open kits, whether each is installed, and the one the project uses.
+async fn pdks_list(State(hub): State<Hub>, Path(id): Path<String>) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    Ok(Json(hub.pdks.list(&ps.snapshot()).await?))
+}
+
+/// A kit's cells and parameters, layers, cross-sections and layer stack, and
+/// which cells have been drawn.
+async fn pdk_info(
+    State(hub): State<Hub>,
+    Path((id, module)): Path<(String, String)>,
+) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    let p = ps.snapshot();
+    let m = module_of(&p, &module)?;
+    let mut v = hub.pdks.info(&p, &m).await?;
+    v["thumbnails"] = hub.pdks.built(&p, &m).await?;
+    v["active"] = json!(crate::pdk::active(&p) == m);
+    Ok(Json(v))
+}
+
+async fn pdk_thumbnails(
+    State(hub): State<Hub>,
+    Path((id, module)): Path<(String, String)>,
+) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    let m = module_of(&ps.snapshot(), &module)?;
+    let started = hub.pdks.thumbnails(ps, m.clone());
+    Ok(Json(json!({"pdk": m, "started": started})))
+}
+
+/// A cell built with the settings given (else its defaults): ports, bounding box, layers.
+async fn pdk_cell(
+    State(hub): State<Hub>,
+    Path((id, module, cell)): Path<(String, String, String)>,
+    Query(q): Q,
+) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    let p = ps.snapshot();
+    let m = module_of(&p, &module)?;
+    let (_, v) = hub.pdks.build(&p, &m, &cell, &settings_of(&q)?).await?;
+    Ok(Json(v))
+}
+
+/// A cell drawn as PNG (`width`, `height`, `theme`, `title=0` for none).
+async fn pdk_render(
+    State(hub): State<Hub>,
+    Path((id, module, cell)): Path<(String, String, String)>,
+    Query(q): Q,
+) -> R<Response> {
+    let ps = proj(&hub, &id)?;
+    let p = ps.snapshot();
+    let m = module_of(&p, &module)?;
+    let n = |k: &str, d: u32| {
+        q.get(k)
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(d)
+            .clamp(32, 4096)
+    };
+    let theme = gamma_render::Theme::parse(q.get("theme").map(String::as_str).unwrap_or("dark"));
+    let title = q.get("title").map(|t| t != "0").unwrap_or(true);
+    let png_data = hub
+        .pdks
+        .render(
+            &p,
+            &m,
+            &cell,
+            &settings_of(&q)?,
+            n("width", 800),
+            n("height", 500),
+            theme,
+            title,
+        )
+        .await?;
+    Ok(png(png_data))
+}
+
+#[derive(serde::Deserialize)]
+struct PdkUseReq {
+    pdk: String,
+    #[serde(default = "yes")]
+    stack: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+async fn pdk_use(
+    State(hub): State<Hub>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(r): Json<PdkUseReq>,
+) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    let m = module_of(&ps.snapshot(), &r.pdk)?;
+    Ok(Json(
+        hub.pdks.use_pdk(&ps, &m, r.stack, &actor(&headers)).await?,
+    ))
+}
+
+#[derive(serde::Deserialize)]
+struct PdkInstallReq {
+    package: String,
+}
+
+async fn pdk_install(
+    State(hub): State<Hub>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(r): Json<PdkInstallReq>,
+) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    let a = actor(&headers);
+    ps.log
+        .push(&a, "pdk.installing", json!({"package": r.package}));
+    let res = hub.pdks.install(&ps.snapshot(), &r.package).await;
+    ps.log.push(&a, "pdk.installed", json!({"package": r.package, "ok": res.is_ok(), "error": res.as_ref().err().map(|e| format!("{e:#}"))}));
+    Ok(Json(res?))
+}
+
+#[derive(serde::Deserialize)]
+struct PdkShowReq {
+    #[serde(default)]
+    pdk: Option<String>,
+    #[serde(default)]
+    cell: Option<String>,
+    #[serde(default)]
+    settings: Option<Value>,
+}
+
+/// Show a kit (and a cell of it) in every window's PDK view: how an agent points at what it picked.
+async fn pdk_show(
+    State(hub): State<Hub>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(r): Json<PdkShowReq>,
+) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    let p = ps.snapshot();
+    let m = module_of(&p, r.pdk.as_deref().unwrap_or(""))?;
+    let info = hub.pdks.info(&p, &m).await?;
+    if let Some(c) = &r.cell
+        && !info["cells"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|x| x["name"] == c.as_str()))
+    {
+        return Err(bad(format!("{m} has no cell {c}")));
+    }
+    let data = json!({"pdk": m, "cell": r.cell, "settings": r.settings});
+    ps.log.push(&actor(&headers), "pdk.show", data.clone());
+    Ok(Json(data))
+}
+
+#[derive(serde::Deserialize)]
+struct PlaceReq {
+    #[serde(default)]
+    netlist: Option<String>,
+    name: String,
+    component: String,
+    #[serde(default)]
+    settings: Option<Value>,
+    #[serde(default)]
+    x: f64,
+    #[serde(default)]
+    y: f64,
+    #[serde(default)]
+    rotation: f64,
+    #[serde(default)]
+    mirror: bool,
+}
+
+/// Place a cell in a YAML netlist (`layout/top.pic.yml`) and rebuild the layout.
+/// A project without a layout script gets one that builds the netlist.
+async fn netlist_place(
+    State(hub): State<Hub>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(r): Json<PlaceReq>,
+) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    let p = ps.snapshot();
+    let rel = r
+        .netlist
+        .clone()
+        .unwrap_or_else(|| "layout/top.pic.yml".into());
+    if rel.contains("..")
+        || rel.starts_with('/')
+        || rel.starts_with('\\')
+        || !rel.ends_with(".pic.yml")
+    {
+        return Err(bad("the netlist is a .pic.yml file inside the project"));
+    }
+    let path = p.root.join(&rel);
+    let mut n = if path.is_file() {
+        gamma_core::netlist::Netlist::load(&path)?
+    } else {
+        gamma_core::netlist::Netlist::new("top")
+    };
+    n.place(
+        &r.name,
+        &r.component,
+        r.settings.clone(),
+        r.x,
+        r.y,
+        r.rotation,
+        r.mirror,
+    )?;
+    n.save(&path)?;
+    let a = actor(&headers);
+    let mut note = None;
+    let generator = p.manifest.layout.as_ref().and_then(|l| l.generator.clone());
+    match &generator {
+        None => {
+            // a script that builds the netlist with the project's kit, named in gamma.toml
+            let script = "layout/top.py";
+            if !p.root.join(script).exists() {
+                gamma_core::fsutil::atomic_write(
+                    &p.root.join(script),
+                    format!("\"\"\"The layout: the netlist {rel}, built with the project's PDK ([layout] pdk).\"\"\"\n\nfrom gamma_pic import build_netlist\n\nbuild_netlist(\"{rel}\")\n").as_bytes(),
+                )?;
+            }
+            let mpath = p.root.join(gamma_core::project::MANIFEST);
+            let mut doc: toml_edit::DocumentMut = std::fs::read_to_string(&mpath)?
+                .parse()
+                .map_err(|e: toml_edit::TomlError| bad(e.to_string()))?;
+            if doc.get("layout").is_none() {
+                let mut t = toml_edit::Table::new();
+                t["gds"] = toml_edit::value("build/top.gds");
+                t["ports"] = toml_edit::value("build/top.ports.json");
+                doc["layout"] = toml_edit::Item::Table(t);
+            }
+            doc["layout"]["generator"] = toml_edit::value(script);
+            let text = doc.to_string();
+            let parsed: gamma_core::project::Manifest = toml::from_str(&text)?;
+            parsed.validate()?;
+            gamma_core::fsutil::atomic_write(&mpath, text.as_bytes())?;
+            ps.reload_manifest()?;
+            note = Some(format!("the layout is now built from {rel} by {script}"));
+        }
+        Some(g) => {
+            let reads = std::fs::read_to_string(p.root.join(g))
+                .map(|t| t.contains(rel.as_str()))
+                .unwrap_or(false);
+            if !reads {
+                note = Some(format!(
+                    "{rel} is saved, but the layout is built by {g}, which does not read it"
+                ));
+            }
+        }
+    }
+    let built = ps.build("layout", &a).await;
+    Ok(Json(json!({
+        "placed": r.name, "component": r.component, "netlist": rel, "note": note,
+        "built": built.is_ok(), "error": built.err().map(|e| format!("{e:#}")),
+    })))
 }

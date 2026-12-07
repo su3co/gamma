@@ -2,7 +2,7 @@
 
 import type { Hub, HubEvent } from "./api";
 
-export type Tab = "layout" | "3d" | "setup" | "run" | "results" | "circuit" | "studies" | "history";
+export type Tab = "layout" | "3d" | "setup" | "run" | "results" | "circuit" | "studies" | "films" | "pdks" | "history";
 
 export interface Selection { reference: string; description: string; bbox?: { min: number[]; max: number[] }; data?: any }
 

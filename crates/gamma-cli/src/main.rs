@@ -170,6 +170,66 @@ enum Cmd {
         #[arg(long = "cut", value_name = "KEY=VALUE")]
         cut: Vec<String>,
     },
+    /// Films of the chip with light travelling through it (pic4D in Blender): list them, make one, render one
+    Film {
+        /// Film name (default: list the films and their renders)
+        name: Option<String>,
+        /// Make the film: write its pic4D scene from the layout and stack and add [[film]] to gamma.toml
+        #[arg(long)]
+        new: bool,
+        /// With --new: the simulation whose latest run gives the field (else light drawn along the guides)
+        #[arg(long)]
+        field: Option<String>,
+        /// Render the film
+        #[arg(long)]
+        render: bool,
+        /// With --render: a quick preview (640x360, 2 s) instead of the final render
+        #[arg(long)]
+        preview: bool,
+        /// Style: dark, white, black, blueprint or terminal
+        #[arg(long)]
+        style: Option<String>,
+        /// Camera move: orbit, turntable, topdown, flyalong, push or still
+        #[arg(long)]
+        camera: Option<String>,
+        /// Frame size, e.g. 1920x1080
+        #[arg(long)]
+        size: Option<String>,
+        /// Length in seconds
+        #[arg(long)]
+        seconds: Option<f64>,
+        /// With --render: render on this remote host
+        #[arg(long)]
+        host: Option<String>,
+        /// With --render: return at once instead of following the render
+        #[arg(long)]
+        detach: bool,
+    },
+    /// gdsfactory PDKs: the open kits and which are installed, a kit's cells, one cell, using a kit
+    Pdk {
+        /// PDK module, e.g. cspdk.si220 (default: list the kits)
+        pdk: Option<String>,
+        /// A cell of the kit: build it and show its ports and size
+        cell: Option<String>,
+        /// With a kit: only cells whose name or documentation contains this word
+        #[arg(long)]
+        filter: Option<String>,
+        /// With a cell: parameter values as JSON, e.g. '{"width_mmi": 8}'
+        #[arg(long)]
+        settings: Option<String>,
+        /// With a cell: write a picture of it to this PNG file
+        #[arg(long)]
+        png: Option<PathBuf>,
+        /// Use the kit in the project ([layout] pdk) and write its layer stack as stack.toml
+        #[arg(long = "use")]
+        use_it: bool,
+        /// With --use: keep the project's stack.toml
+        #[arg(long)]
+        keep_stack: bool,
+        /// Install one of the open kits' packages (cspdk, ubcpdk, qpdk, ...) into the project's Python
+        #[arg(long)]
+        install: Option<String>,
+    },
     /// Render a viewer to PNG: gamma view layout -o out.png [key=value ...]
     View {
         /// layout, 3d, setup, field, live, spectrum, sparams, decay or time
@@ -818,6 +878,104 @@ fn project_command(cli: &Cli) -> Result<()> {
                     .join("\n")
             });
         }
+        Cmd::Film {
+            name,
+            new,
+            field,
+            render,
+            preview,
+            style,
+            camera,
+            size,
+            seconds,
+            host,
+            detach,
+        } => match (name, *new, *render) {
+            (None, _, _) => {
+                let v = c.get(&p("/films"))?;
+                print(cli, &v, |v| {
+                    let mut o = format!(
+                        "pic4D: {}\nBlender: {}\nffmpeg: {}\n",
+                        v["pic4d"].as_str().unwrap_or("not installed (pip install \"pic4d @ git+https://github.com/su3co/pic4D\")"),
+                        match v["blender"]["path"].as_str() {
+                            Some(b) => format!("{} ({b})", v["blender"]["version"].as_str().unwrap_or("?")),
+                            None => "not installed".into(),
+                        },
+                        if v["ffmpeg"] == true { "installed" } else { "not installed (frames only, no video)" }
+                    );
+                    let films = v["films"].as_array().cloned().unwrap_or_default();
+                    if films.is_empty() {
+                        o += "no films (gamma film NAME --new [--field SIM])";
+                    }
+                    for f in films {
+                        let runs = f["runs"].as_array().cloned().unwrap_or_default();
+                        o += &format!(
+                            "\n{}  {}{}  {} renders",
+                            f["name"].as_str().unwrap_or(""),
+                            f["scene"].as_str().unwrap_or(""),
+                            f["field"].as_str().map(|s| format!("  field of {s}")).unwrap_or_default(),
+                            runs.len()
+                        );
+                        if let Some(r) = runs.last() {
+                            o += &format!(
+                                "\n  latest {}: {} {} frames{}",
+                                r["id"].as_str().unwrap_or(""),
+                                r["status"].as_str().unwrap_or(""),
+                                r["frames_on_disk"],
+                                r["video"].as_str().map(|v| format!(", video {v}")).unwrap_or_default()
+                            );
+                        }
+                    }
+                    o
+                });
+            }
+            (Some(n), true, _) => {
+                let v = c.post(&p("/films"), json!({"name": n, "field": field, "style": style, "camera": camera, "size": size, "seconds": seconds}))?;
+                print(cli, &v, |v| format!("wrote {} and added film {n} to gamma.toml", v["scene"].as_str().unwrap_or("")));
+            }
+            (Some(n), false, true) => {
+                let body = json!({"quality": if *preview { "preview" } else { "final" }, "style": style, "camera": camera, "size": size, "seconds": seconds, "host": host});
+                let job = c.post(&p(&format!("/films/{}/render", enc(n))), body)?;
+                let id = job["id"].as_str().unwrap_or("").to_string();
+                if *detach {
+                    print(cli, &job, |j| format!("render {} of film {n} queued ({} frames)", id, j["frames"]));
+                } else {
+                    let mut last = 0u64;
+                    let j = c.wait_film(&id, None, |j| {
+                        let r = j["rendered"].as_u64().unwrap_or(0);
+                        if !cli.json && r != last {
+                            last = r;
+                            eprint!("\rframe {r} of {}", j["frames"]);
+                        }
+                    })?;
+                    if !cli.json {
+                        eprintln!();
+                    }
+                    print(cli, &j, |j| {
+                        format!(
+                            "{} {}: {} of {} frames in results/films/{n}/{}{}",
+                            j["status"].as_str().unwrap_or(""),
+                            id,
+                            j["rendered"],
+                            j["frames"],
+                            j["run"].as_str().unwrap_or(""),
+                            j["error"].as_str().map(|e| format!("\n{e}")).unwrap_or_default()
+                        )
+                    });
+                    if j["status"] != "done" {
+                        std::process::exit(1);
+                    }
+                }
+            }
+            (Some(n), false, false) => {
+                let v = c.get(&p("/films"))?;
+                let f = v["films"]
+                    .as_array()
+                    .and_then(|a| a.iter().find(|f| f["name"] == n.as_str()).cloned())
+                    .with_context(|| format!("no film named {n}"))?;
+                print(cli, &f, |f| serde_json::to_string_pretty(f).unwrap_or_default());
+            }
+        },
         Cmd::Study {
             name: Some(n),
             field: Some(field),
@@ -961,6 +1119,109 @@ largest magnitude {:.6e} {unit} at {a} = {:.6e} m, {b} = {:.6e} m",
                     .collect::<Vec<_>>()
                     .join("\n")
             });
+        }
+        Cmd::Pdk {
+            pdk,
+            cell,
+            filter,
+            settings,
+            png,
+            use_it,
+            keep_stack,
+            install,
+        } => {
+            if let Some(pkg) = install {
+                eprintln!("installing {pkg} into the project's Python environment...");
+                let v = c.post(&p("/pdks/install"), json!({"package": pkg}))?;
+                print(cli, &v, |v| format!("installed {} in {:.0} s", v["package"].as_str().unwrap_or(""), v["seconds"].as_f64().unwrap_or(0.0)));
+            } else if let Some(m) = pdk.as_deref().filter(|_| *use_it) {
+                let v = c.post(&p("/pdks/use"), json!({"pdk": m, "stack": !*keep_stack}))?;
+                print(cli, &v, |v| {
+                    format!(
+                        "the project uses {} ({} {}){}\n{}",
+                        v["pdk"].as_str().unwrap_or(""),
+                        v["name"].as_str().unwrap_or(""),
+                        v["version"].as_str().unwrap_or(""),
+                        v["stack"].as_str().map(|s| format!("; its layer stack is now {s}")).unwrap_or_default(),
+                        v["note"].as_str().unwrap_or("")
+                    )
+                });
+            } else if let (Some(m), Some(cell)) = (pdk, cell) {
+                let q = settings.as_ref().map(|s| format!("?settings={}", enc(s))).unwrap_or_default();
+                let base = p(&format!("/pdks/{}/cells/{}", enc(m), enc(cell)));
+                let v = c.get(&format!("{base}{q}"))?;
+                if let Some(f) = png {
+                    let sep = if q.is_empty() { "?" } else { "&" };
+                    let bytes = c.get_bytes(&format!("{base}/render{q}{sep}width=1200&height=750"))?;
+                    std::fs::write(f, bytes)?;
+                }
+                print(cli, &v, |v| {
+                    let b: Vec<f64> = v["bbox"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
+                    let mut o = format!("{} ({}): ", cell, v["component"].as_str().unwrap_or(""));
+                    if b.len() == 4 {
+                        o += &format!("{:.2} x {:.2} um", b[2] - b[0], b[3] - b[1]);
+                    }
+                    for port in v["ports"].as_array().into_iter().flatten() {
+                        o += &format!(
+                            "\n  port {}: ({:.3}, {:.3}) um, {} um wide, facing {} deg",
+                            port["name"].as_str().unwrap_or(""),
+                            port["x"].as_f64().unwrap_or(0.0),
+                            port["y"].as_f64().unwrap_or(0.0),
+                            port["width"],
+                            port["orientation"]
+                        );
+                    }
+                    if let Some(f) = png {
+                        o += &format!("\nwrote {}", f.display());
+                    }
+                    o
+                });
+            } else if let Some(m) = pdk {
+                let mut q = String::new();
+                if let Some(f) = filter {
+                    q = format!("?filter={}", enc(f));
+                }
+                let info = c.get(&p(&format!("/pdks/{}{q}", enc(m))))?;
+                let cells = gamma_hub::pdk::filter_cells(&info, filter.as_deref());
+                print(cli, &info, |v| {
+                    let mut o = format!(
+                        "{} ({} {}): {} cells{}\n",
+                        v["module"].as_str().unwrap_or(""),
+                        v["name"].as_str().unwrap_or(""),
+                        v["version"].as_str().unwrap_or(""),
+                        v["cells"].as_array().map(|a| a.len()).unwrap_or(0),
+                        if v["active"] == true { ", in use" } else { "" }
+                    );
+                    for x in &cells {
+                        o += &format!("  {}  {}\n      {}\n", x["name"].as_str().unwrap_or(""), x["doc"].as_str().unwrap_or(""), gamma_hub::pdk::params_line(x));
+                    }
+                    o.trim_end().to_string()
+                });
+            } else {
+                let v = c.get(&p("/pdks"))?;
+                print(cli, &v, |v| {
+                    let mut o = format!(
+                        "gdsfactory {} in {}\n",
+                        v["gdsfactory"].as_str().unwrap_or("not installed"),
+                        v["interpreter"].as_str().unwrap_or("")
+                    );
+                    for k in v["pdks"].as_array().into_iter().flatten() {
+                        let m = k["module"].as_str().unwrap_or("");
+                        o += &format!(
+                            "{} {:16} {:30} {}\n",
+                            if v["active"] == m { "*" } else { " " },
+                            m,
+                            k["title"].as_str().unwrap_or(""),
+                            if k["installed"] == true {
+                                k["version"].as_str().unwrap_or("").to_string()
+                            } else {
+                                format!("not installed (pip install {})", k["package"].as_str().unwrap_or(""))
+                            }
+                        );
+                    }
+                    o.trim_end().to_string()
+                });
+            }
         }
         Cmd::View { view, out, params } => {
             let mut q = format!("view={}", enc(view));

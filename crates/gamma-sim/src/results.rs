@@ -494,6 +494,185 @@ pub fn field_map(l: &Loaded, monitor: &str, quantity: &str, freq_index: usize) -
     })
 }
 
+/// One complex field component on the plane of a frequency-domain monitor:
+/// the phasor a film animates (Re E e^(-iωt), lightsim's convention).
+#[derive(Clone, Debug, Serialize)]
+pub struct FieldPhasor {
+    pub monitor: String,
+    pub component: String,
+    /// Normal of the plane (0 = x, 1 = y, 2 = z) and its position (m).
+    pub axis: usize,
+    pub offset: f64,
+    /// The plane's two axes and the sample coordinates along them (m).
+    pub axes: [usize; 2],
+    pub u: Vec<f64>,
+    pub v: Vec<f64>,
+    /// Row-major (u, v): `re[iu * v.len() + iv]`.
+    pub re: Vec<f32>,
+    pub im: Vec<f32>,
+    pub freq: f64,
+    pub wavelength: f64,
+}
+
+/// The frequency-domain monitors of a run that record a plane, with their
+/// normal axis, frequencies and components (the first parallel to the chip
+/// first).
+pub fn field_planes(l: &Loaded) -> Vec<Value> {
+    let mut out: Vec<Value> = vec![];
+    if let Some(m) = l.results["dft"].as_object() {
+        for (name, d) in m {
+            let fields = d["fields"].as_array().cloned().unwrap_or_default();
+            let Some(f0) = fields.first() else { continue };
+            let dims: Vec<u64> = f0["dims"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|x| x.as_u64()).collect())
+                .unwrap_or_default();
+            if dims.len() != 4 {
+                continue;
+            }
+            let Some(normal) = (1..4).find(|&a| dims[a] == 1).map(|a| a - 1) else {
+                continue;
+            };
+            let comps: Vec<Value> = fields.iter().map(|f| f["comp"].clone()).collect();
+            let axis_name = ["x", "y", "z"][normal];
+            out.push(json!({"monitor": name, "normal": axis_name, "axis": normal, "freqs": d["freqs"], "components": comps}));
+        }
+    }
+    out.sort_by_key(|p| {
+        (
+            p["axis"].as_u64() != Some(2),
+            p["monitor"].as_str().map(String::from),
+        )
+    });
+    out
+}
+
+/// The phasor of one field component on a monitor's plane at the frequency
+/// nearest `wavelength` (m; default the monitor's first). `component`
+/// defaults to the electric component with the most energy on the plane.
+pub fn field_phasor(
+    l: &Loaded,
+    monitor: Option<&str>,
+    component: Option<&str>,
+    wavelength: Option<f64>,
+) -> Result<FieldPhasor> {
+    let planes = field_planes(l);
+    let monitor = match monitor {
+        Some(m) => m.to_string(),
+        None => planes
+            .first()
+            .and_then(|p| p["monitor"].as_str().map(String::from))
+            .context("this run has no frequency-domain monitor on a plane: add one (a DFT monitor) to the simulation to film its field")?,
+    };
+    let d = l.results["dft"]
+        .get(&monitor)
+        .with_context(|| format!("no frequency-domain monitor '{monitor}' in these results"))?;
+    let freqs = f64s(&d["freqs"]);
+    anyhow::ensure!(
+        !freqs.is_empty(),
+        "monitor '{monitor}' records no frequency"
+    );
+    let fi = match wavelength {
+        Some(w) if w > 0.0 => {
+            let f = C0 / w;
+            (0..freqs.len())
+                .min_by(|&a, &b| (freqs[a] - f).abs().total_cmp(&(freqs[b] - f).abs()))
+                .unwrap_or(0)
+        }
+        _ => 0,
+    };
+    let fields = d["fields"].as_array().context("monitor has no fields")?;
+    let dims_of = |f: &Value| -> Vec<usize> {
+        f["dims"]
+            .as_array()
+            .map(|a| a.iter().map(|x| x.as_u64().unwrap_or(0) as usize).collect())
+            .unwrap_or_default()
+    };
+    let energy = |f: &Value| -> f64 {
+        let (re, im) = (f64s(&f["re"]), f64s(&f["im"]));
+        let dims = dims_of(f);
+        let per = dims.iter().skip(1).product::<usize>();
+        re.iter()
+            .zip(&im)
+            .skip(fi * per)
+            .take(per)
+            .map(|(a, b)| a * a + b * b)
+            .sum()
+    };
+    let f = match component {
+        Some(c) => fields.iter().find(|f| f["comp"] == c).with_context(|| {
+            format!(
+                "monitor '{monitor}' did not record {c}; it records {}",
+                fields
+                    .iter()
+                    .filter_map(|f| f["comp"].as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })?,
+        None => fields
+            .iter()
+            .filter(|f| f["comp"].as_str().is_some_and(|c| c.starts_with('E')))
+            .max_by(|a, b| energy(a).total_cmp(&energy(b)))
+            .with_context(|| format!("monitor '{monitor}' records no electric field"))?,
+    };
+    let comp = f["comp"].as_str().unwrap_or("Ey").to_string();
+    let dims = dims_of(f);
+    anyhow::ensure!(
+        dims.len() == 4,
+        "monitor '{monitor}': unexpected field layout"
+    );
+    let normal = (1..4)
+        .find(|&a| dims[a] == 1)
+        .map(|a| a - 1)
+        .with_context(|| format!("monitor '{monitor}' records a volume, not a plane"))?;
+    let axes = match normal {
+        0 => [1, 2],
+        1 => [0, 2],
+        _ => [0, 1],
+    };
+    let origin: Vec<usize> = f["origin"]
+        .as_array()
+        .context("origin")?
+        .iter()
+        .map(|x| x.as_u64().unwrap_or(0) as usize)
+        .collect();
+    let (re, im) = (f64s(&f["re"]), f64s(&f["im"]));
+    let (nx, ny, nz) = (dims[1], dims[2], dims[3]);
+    let (nu, nv) = (dims[axes[0] + 1], dims[axes[1] + 1]);
+    let mut out_re = vec![0f32; nu * nv];
+    let mut out_im = vec![0f32; nu * nv];
+    for iu in 0..nu {
+        for iv in 0..nv {
+            let mut ijk = [0usize; 3];
+            ijk[axes[0]] = iu;
+            ijk[axes[1]] = iv;
+            let idx = ((fi * nx + ijk[0]) * ny + ijk[1]) * nz + ijk[2];
+            out_re[iu * nv + iv] = re.get(idx).copied().unwrap_or(0.0) as f32;
+            out_im[iu * nv + iv] = im.get(idx).copied().unwrap_or(0.0) as f32;
+        }
+    }
+    let grid = l.sim.build_grid()?;
+    let c = Component::parse(&comp).unwrap_or(Component::Ey);
+    Ok(FieldPhasor {
+        monitor,
+        component: comp,
+        axis: normal,
+        offset: grid.position(c, normal, origin.get(normal).copied().unwrap_or(0)),
+        axes,
+        u: (0..nu)
+            .map(|i| grid.position(c, axes[0], origin[axes[0]] + i))
+            .collect(),
+        v: (0..nv)
+            .map(|i| grid.position(c, axes[1], origin[axes[1]] + i))
+            .collect(),
+        re: out_re,
+        im: out_im,
+        freq: freqs[fi],
+        wavelength: C0 / freqs[fi],
+    })
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct TimeSeries {
     pub monitor: String,
@@ -634,6 +813,23 @@ mod tests {
         assert!(f.range[1] > 0.0);
         let f = field_map(&l, "top", "Ey", 0).unwrap();
         assert!(f.range[0] < 0.0 || f.range[1] > 0.0);
+        // the phasor a film animates: the plane parallel to the chip, its strongest E component
+        let planes = field_planes(&l);
+        assert_eq!(planes[0]["monitor"], "top");
+        assert_eq!(planes[0]["normal"], "z");
+        let ph = field_phasor(&l, None, None, None).unwrap();
+        assert_eq!((ph.monitor.as_str(), ph.axis), ("top", 2));
+        assert!(ph.component.starts_with('E'));
+        assert_eq!(ph.re.len(), ph.u.len() * ph.v.len());
+        assert_eq!(ph.im.len(), ph.re.len());
+        assert!(ph.re.iter().zip(&ph.im).any(|(a, b)| a * a + b * b > 0.0));
+        assert!(ph.u[0] < ph.u[ph.u.len() - 1]);
+        // Ey real part as the field map has it
+        let ey = field_phasor(&l, Some("top"), Some("Ey"), None).unwrap();
+        let fm = field_map(&l, "top", "Ey", 0).unwrap();
+        assert_eq!(ey.re.len(), fm.data.len());
+        assert!((ey.re[7] - fm.data[7]).abs() <= 1e-6 * fm.range[1].abs().max(1.0));
+        assert!(field_phasor(&l, Some("top"), Some("Hz"), None).is_err());
         let t = time_series(&l, "probe").unwrap();
         assert_eq!(t.series[0].values.len(), t.times.len());
         let e = energy_decay(&l);

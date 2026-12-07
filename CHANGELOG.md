@@ -5,6 +5,36 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+- A PDK view and tools for gdsfactory's process design kits: the open kits
+  (CORNERSTONE `cspdk.si220`, `si340`, `si500`, `sin200`, `sin300`,
+  `ge_on_si`, `si_sus`; SiEPIC EBeam `ubcpdk`; the generic kit; the quantum
+  kit `qpdk`; SkyWater 130, GlobalFoundries 180, IHP SG13G2), which are
+  installed in the project's Python, every cell of a kit drawn with its
+  defaults, one cell with its parameters (change them and draw again), its
+  ports and size, and "Place in layout". `[layout] pdk` in `gamma.toml` names
+  the project's kit; using a kit also writes its layer stack as
+  `stack.toml`. `gamma_pic.build_netlist` builds netlists with the project's
+  kit (it always used the generic one) and `gamma_pic.activate_pdk()`
+  activates it in a layout script: install gamma's Python helper again
+  (`pip install ./python`). The tools `pdk_list`, `pdk_cells`, `pdk_cell` (a
+  picture and the ports), `pdk_show` (opens the person's PDK view on a
+  cell), `pdk_use` and `pdk_install`; from a terminal `gamma pdk [MODULE
+  [CELL]]`, `--use`, `--install`.
+- Films of the chip with [pic4D](https://github.com/su3co/pic4D): the
+  layout extruded in 3-D with light travelling through it, rendered in
+  Blender. gamma writes the pic4D scene from the layout and the layer stack
+  (`films/<name>.toml`, `[[film]]` in `gamma.toml`); the light is the
+  simulated wave of a run (a frequency-domain monitor on a plane, written as
+  pic4D's field file) or pulses drawn along the guides from the input port.
+  A Films view makes films, renders a preview (640 x 360, 2 s) or the final
+  film on this machine or a remote host, shows each frame as Blender writes
+  it and plays the video (or the frames, without ffmpeg). The same from a
+  terminal (`gamma film NAME --new [--field SIM]`, `--render [--preview]`)
+  and as the tools `film_list`, `film_create`, `film_render`, `film_status`,
+  `film_cancel` and `film_view` (a frame as an image). A skill, `pic4d`,
+  tells agents how to make a film, check a preview and render the final
+  one. Renders keep `run.json` (settings, the run the field came from, host,
+  frames, time) under `results/films/<name>/<render>/`.
 - Windows: the release builds an installer for x86_64
   (`gamma_<version>_x64-setup.exe`, for the current user, not code-signed
   yet) and its signed update; the installer puts gamma's folder on the

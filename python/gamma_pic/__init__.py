@@ -13,6 +13,9 @@ to regenerate the files its viewers read. These helpers put the output where
     from gamma_pic import write_sim
     write_sim(sim, "through")            # build/sims/through.json (a lightsim Simulation)
 
+    from gamma_pic import activate_pdk
+    activate_pdk()                       # the PDK gamma.toml names ([layout] pdk), else gdsfactory's generic one
+
 The project folder is taken from ``GAMMA_PROJECT`` (set by the hub when it
 runs a script) or found by walking up from the working directory.
 """
@@ -23,7 +26,7 @@ import json
 import os
 from pathlib import Path
 
-__all__ = ["mesh_scale", "is_preview", "project_root", "manifest", "write_layout", "write_ports", "write_sim", "build_netlist", "ports_of"]
+__all__ = ["mesh_scale", "is_preview", "project_root", "manifest", "write_layout", "write_ports", "write_sim", "build_netlist", "ports_of", "activate_pdk"]
 
 
 def mesh_scale() -> float:
@@ -125,12 +128,20 @@ def write_sim(sim, name: str, path: str | Path | None = None) -> Path:
     return p
 
 
+def activate_pdk():
+    """Activate the gdsfactory PDK that ``gamma.toml`` names (``[layout] pdk``, a
+    module such as ``cspdk.si220``), else gdsfactory's generic PDK; returns it."""
+    from gamma_pic.pdk import activate
+
+    return activate()
+
+
 def build_netlist(netlist: str | Path, gds: str | Path | None = None, ports: str | Path | None = None):
     """Build a gdsfactory YAML netlist (`*.pic.yml`, edited by gamma's place and
-    route tools) into the project's GDS and ports."""
+    route tools) with the project's PDK into the project's GDS and ports."""
     import gdsfactory as gf
 
-    gf.gpdk.PDK.activate()
+    activate_pdk()
     root = project_root()
     c = gf.read.from_yaml((root / netlist).read_text())
     write_layout(c, gds, ports)

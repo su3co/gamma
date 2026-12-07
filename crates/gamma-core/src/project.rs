@@ -19,6 +19,8 @@ pub struct Manifest {
     pub circuits: Vec<CircuitCfg>,
     #[serde(default, rename = "study", skip_serializing_if = "Vec::is_empty")]
     pub studies: Vec<StudyCfg>,
+    #[serde(default, rename = "film", skip_serializing_if = "Vec::is_empty")]
+    pub films: Vec<FilmCfg>,
     #[serde(default, rename = "remote", skip_serializing_if = "Vec::is_empty")]
     pub remotes: Vec<RemoteCfg>,
 }
@@ -65,6 +67,12 @@ pub struct LayoutCfg {
     /// Layer stack file.
     #[serde(default = "default_stack")]
     pub stack: String,
+    /// gdsfactory PDK the layout uses: the Python module that holds its `PDK`
+    /// (`cspdk.si220`, `ubcpdk`); default gdsfactory's generic PDK. Netlists
+    /// built with `gamma_pic.build_netlist` and `gamma_pic.pdk.activate()`
+    /// activate it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pdk: Option<String>,
 }
 
 fn default_stack() -> String {
@@ -136,6 +144,43 @@ pub struct StudyCfg {
     pub description: String,
 }
 
+/// A film of the chip with light travelling through it, rendered in Blender
+/// by pic4D from a pic4D scene file. The light is the simulated wave of a
+/// run's field when `field` names a simulation, else pulses drawn along the
+/// guides from the layout alone.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct FilmCfg {
+    pub name: String,
+    /// The pic4D scene file (TOML), relative to the project.
+    pub scene: String,
+    /// The simulation whose run gives the field (`through`, or `through/<run>`
+    /// for one run; else its latest finished run).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    /// The frequency-domain monitor of that run (default: its first plane
+    /// parallel to the chip).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monitor: Option<String>,
+    /// The field component (`Ey`; default: the one with the most energy).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
+    /// pic4D style: dark, white, black, blueprint, terminal, or a style file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    /// Frame size, e.g. `1280x720`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fps: Option<u32>,
+    /// Camera move: orbit, turntable, topdown, flyalong, pushin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct RemoteCfg {
     pub name: String,
@@ -155,6 +200,10 @@ pub struct RemoteCfg {
     /// (`CUDA_VISIBLE_DEVICES`), so the worker numbers them from `cuda:0`.
     #[serde(default)]
     pub renumber_gpus: bool,
+    /// The pic4D program on the host, for films rendered there (default:
+    /// `pic4d` on the host's PATH).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pic4d: Option<String>,
 }
 
 /// An opened project: its root folder and manifest.
@@ -220,6 +269,29 @@ impl Project {
                     "no study named '{name}' in {MANIFEST}; studies: {}",
                     if names.is_empty() {
                         "none".into()
+                    } else {
+                        names.join(", ")
+                    }
+                )
+            })
+    }
+
+    pub fn film(&self, name: &str) -> Result<&FilmCfg> {
+        self.manifest
+            .films
+            .iter()
+            .find(|f| f.name == name)
+            .ok_or_else(|| {
+                let names: Vec<&str> = self
+                    .manifest
+                    .films
+                    .iter()
+                    .map(|f| f.name.as_str())
+                    .collect();
+                anyhow::anyhow!(
+                    "no film named '{name}' in {MANIFEST}; films: {}",
+                    if names.is_empty() {
+                        "none (make one with film_create or `gamma film new`)".into()
                     } else {
                         names.join(", ")
                     }
@@ -335,6 +407,30 @@ impl Manifest {
                 );
             }
         }
+        let mut seen = std::collections::BTreeSet::new();
+        for f in &self.films {
+            if !valid_name(&f.name) {
+                bail!(
+                    "film name '{}' must be non-empty and contain only letters, digits, '-', '_' or '.'",
+                    f.name
+                );
+            }
+            if !seen.insert(&f.name) {
+                bail!("two films are named '{}'", f.name);
+            }
+            if f.scene.trim().is_empty() {
+                bail!("film '{}' names no scene file", f.name);
+            }
+            if let Some(s) = &f.size {
+                parse_size(s).with_context(|| format!("film '{}'", f.name))?;
+            }
+            if f.seconds.is_some_and(|s| !(s > 0.0 && s <= 600.0)) {
+                bail!("film '{}': seconds must be above 0 and at most 600", f.name);
+            }
+            if f.fps.is_some_and(|r| !(1..=120).contains(&r)) {
+                bail!("film '{}': fps must be 1 to 120", f.name);
+            }
+        }
         Ok(())
     }
 
@@ -347,6 +443,31 @@ impl Manifest {
             ..Default::default()
         }
     }
+}
+
+/// A name usable as a folder and in a reference: letters, digits, `-`, `_`, `.`.
+pub fn valid_name(s: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with('.')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// A frame size `WIDTHxHEIGHT` (16 to 7680 pixels a side).
+pub fn parse_size(s: &str) -> Result<(u32, u32)> {
+    let (w, h) = s
+        .to_ascii_lowercase()
+        .split_once('x')
+        .map(|(a, b)| (a.trim().parse::<u32>(), b.trim().parse::<u32>()))
+        .with_context(|| format!("size '{s}' is not WIDTHxHEIGHT"))?;
+    let (w, h) = (
+        w.with_context(|| format!("size '{s}' is not WIDTHxHEIGHT"))?,
+        h.with_context(|| format!("size '{s}' is not WIDTHxHEIGHT"))?,
+    );
+    if !(16..=7680).contains(&w) || !(16..=7680).contains(&h) {
+        bail!("size '{s}': each side must be 16 to 7680 pixels");
+    }
+    Ok((w, h))
 }
 
 /// The `.gitignore` gamma writes into a new project.
@@ -414,6 +535,54 @@ ssh = "me@host"
         let want = if cfg!(windows) { "python" } else { "python3" };
         assert_eq!(project("python3").python(), PathBuf::from(want));
         assert_eq!(project("py").python(), PathBuf::from("py"));
+    }
+
+    #[test]
+    fn films() {
+        let text = r#"
+[project]
+name = "MMI"
+[[film]]
+name = "splitter"
+scene = "films/splitter.toml"
+field = "through"
+style = "white"
+size = "1440x1080"
+seconds = 6
+[[film]]
+name = "paths"
+scene = "films/paths.toml"
+"#;
+        let m: Manifest = toml::from_str(text).unwrap();
+        m.validate().unwrap();
+        assert_eq!(m.films.len(), 2);
+        assert_eq!(m.films[0].field.as_deref(), Some("through"));
+        assert_eq!(m.films[1].field, None);
+        let again: Manifest = toml::from_str(&toml::to_string_pretty(&m).unwrap()).unwrap();
+        assert_eq!(again.films[0].size.as_deref(), Some("1440x1080"));
+        let p = Project {
+            root: PathBuf::from("/w"),
+            manifest: m,
+        };
+        assert_eq!(p.film("paths").unwrap().scene, "films/paths.toml");
+        assert!(
+            p.film("other")
+                .unwrap_err()
+                .to_string()
+                .contains("splitter, paths")
+        );
+        for (bad, why) in [("4x4", "16 to 7680"), ("wide", "WIDTHxHEIGHT")] {
+            let m: Manifest = toml::from_str(&text.replace("1440x1080", bad)).unwrap();
+            assert!(
+                format!("{:#}", m.validate().unwrap_err()).contains(why),
+                "{bad}"
+            );
+        }
+        let m: Manifest =
+            toml::from_str(&text.replace("name = \"paths\"", "name = \"a b\"")).unwrap();
+        assert!(m.validate().is_err());
+        assert_eq!(parse_size("1280X720").unwrap(), (1280, 720));
+        assert!(parse_size("wide").is_err());
     }
 
     #[test]

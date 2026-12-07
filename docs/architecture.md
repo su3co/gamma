@@ -121,10 +121,12 @@ layout/                 gdsfactory sources (*.py, *.pic.yml)
 sims/                   simulation generators (*.py) or hand-written specs (*.json)
 circuits/               circuits of quantum light (*.json)
 studies/                atomsim studies (*.json), electronsim netlists (*.cir)
+films/                  pic4D scene files (*.toml)
 build/                  generated: GDS, ports, specs (git-ignored)
 results/<sim>/<run>/    results.json (lightsim format), run.json (provenance)
 results/circuits/<name>/<run>/   results.json of a circuit run
 results/studies/<name>/<run>/    results.json, run.json, log.txt; fields/ for atomsim
+results/films/<name>/<run>/      run.json (committed); frames/, <name>.mp4, log.txt (ignored)
 .gamma/comments.jsonl   review comments (committed)
 .gamma/local/           event log and caches (git-ignored)
 ```
@@ -143,6 +145,7 @@ gds = "build/ring.gds"           # what the viewers read
 generator = "layout/ring.py"     # optional: regenerates the GDS and ports
 ports = "build/ring.ports.json"  # optional: ports written by the generator
 stack = "stack.toml"
+pdk = "cspdk.si220"              # optional: the gdsfactory PDK (default gdsfactory.gpdk)
 
 [[simulation]]
 name = "ringdown"
@@ -167,6 +170,16 @@ device = "cpu"                      # optional: cpu, cuda:0, auto
 name = "driver"
 engine = "electronsim"              # electronic circuits: a SPICE netlist
 file = "studies/driver.cir"
+
+[[film]]
+name = "wave"
+scene = "films/wave.toml"           # a pic4D scene file, written by gamma, editable
+field = "mmi"                       # optional: the simulation whose run lights it
+monitor = "core"                    # optional: its frequency-domain monitor
+component = "Ey"                    # optional (default: the strongest E component)
+style = "dark"                      # optional: dark, white, black, blueprint, terminal
+camera = "orbit"                    # optional: orbit, turntable, topdown, flyalong, push, still
+size = "1280x720"                   # optional, with seconds and fps: the final render
 
 [[remote]]                          # usually in the user's config instead
 name = "gpu-server"
@@ -200,7 +213,9 @@ lightsim version, wall time, measured throughput.
 `{"seq", "time", "actor", "kind", "data"}`, appended and fsynced by the hub
 only. Kinds: `file.changed`, `layout.built`, `sim.queued`, `sim.progress`
 (not logged, streamed), `sim.done`, `selection`, `checkpoint`, `comment`,
-`agent.message`, `agent.tool`, `error`. On start-up a torn last line is
+`agent.message`, `agent.tool`, `film.queued`, `film.progress`, `film.done`,
+`film.log` and `film.frame` (streamed), `pdk.used`, `pdk.show`,
+`pdk.installed`, `pdk.built` (streamed), `error`. On start-up a torn last line is
 dropped. Clients subscribe over a WebSocket and receive every event after the
 sequence number they name, so a client that reconnects misses nothing.
 
@@ -327,13 +342,72 @@ SPICE subcircuit that atomsim writes from a reduced-order model and
 electronsim includes, displaced geometry from atomsim into a lightsim
 simulation.
 
+## 5c. Films
+
+A film shows the chip in 3-D with light travelling through it, rendered by
+[pic4D](https://github.com/su3co/pic4D) in Blender. gamma writes the pic4D
+scene from the layout and the stack: each GDS layer of the stack becomes a
+`[[layer]]` with its z range, a pic4D material (from the stack's material and
+its lightsim name) and a role (the high-index layers of the core's thickness
+are the core, metals and other high-index layers solid, the rest cladding);
+the blanket oxide over the core becomes `[cladding]`. With `field`, the hub
+reduces a frequency-domain monitor of the simulation's latest run to the
+phasor of one component on that plane (`gamma_sim::results::field_phasor`)
+and writes it as pic4D's field file (`build/films/<name>/field.npz`, NPY
+arrays in a stored ZIP, written in Rust); pic4D animates Re E e^-iωt. Without
+it, pic4D draws pulses along the guides from the input port and captions
+them as an illustration.
+
+A render runs `pic4d render scene.toml -o <run> --style --size --fps
+--seconds --samples --move [--mp4 <name>.mp4 --label]`, queued per host
+like the simulation jobs. pic4D is found by `GAMMA_PIC4D`, then beside the
+project's interpreter, next to gamma and on PATH; Blender by `PIC4D_BLENDER`,
+then on PATH and in the usual install folders. The hub reads Blender's
+`Saved: '.../frame_0001.png'` lines for progress and publishes each frame,
+which the Films view shows as it arrives. On a remote host the scene is
+staged with its GDS and field file in the host's work folder, rendered there
+through the host's launcher, and the frames and video are copied back.
+`run.json` keeps the settings, the run the field came from, the host, the
+frame count and the wall time; frames and video are ignored by git. A
+preview render (640 x 360, 2 s, 16 samples) checks framing and light before
+a final one.
+
+## 5d. PDKs
+
+The PDK view and the `pdk_*` tools read gdsfactory's process design kits
+from the project's Python environment. `python/gamma_pic/pdk.py`, built into
+the hub and written to `.gamma/local/pdk/` when it changes, runs with the
+project's interpreter: `list` names the open kits gamma knows (CORNERSTONE,
+SiEPIC EBeam, the generic kit, the quantum kit, open CMOS processes) and
+whether each is installed, from the package metadata without importing them;
+`serve MODULE` imports a kit once and answers JSON lines on stdin (`info`:
+cells with their parameters and defaults, layers, cross-sections, the layer
+stack in gamma's form; `build`: one cell with settings, written as GDS with
+its ports). The hub keeps one such worker per project and kit and ends it
+after ten minutes without requests; loading CORNERSTONE takes about 4 s,
+drawing a cell with other settings a few milliseconds after that. Built
+cells and the kit's information are kept under
+`.gamma/local/pdk/<module>/<version>/`, drawn by `gamma-render` like the
+layout, with the kit's layer colours.
+
+Using a kit sets `[layout] pdk` (edited with `toml_edit`, so the rest of
+`gamma.toml` keeps its form) and writes the kit's `LayerStack` as
+`stack.toml`: each level drawn on a GDS layer becomes a layer (a derived
+layer `A - B` is drawn on A), wafer levels (substrate, box, cladding) become
+blanket layers, and silicon, oxide and nitride get their index and lightsim
+name; metals keep their names without an index, which `check` reports.
+`gamma_pic.build_netlist` and `gamma_pic.activate_pdk()` activate the kit,
+so the YAML netlists that `place_component` and `route` edit are built with
+its cells. A project without a layout script that places a cell gets
+`layout/top.py`, which builds `layout/top.pic.yml`.
+
 ## 6. Interface
 
 Panels: the project tree (files, cells, layers, ports, simulations with
 their sources and monitors, runs, circuits, checkpoints), the viewers in tabs
-(Layout, 3-D, Set-up, Run, Results, Circuit), an inspector for the selected
-object (parameters, editable where the source is a text value), and the
-conversation with the agent. Every action has a keyboard path; the command
+(Layout, 3-D, Set-up, Run, Results, Circuit, Studies, Films, PDKs, History), an
+inspector for the selected object (parameters, editable where the source is
+a text value), and the conversation with the agent. Every action has a keyboard path; the command
 palette (Cmd/Ctrl-K) lists them all.
 
 Rendering: layouts are triangulated in Rust and drawn with WebGL2 (one draw

@@ -46,6 +46,8 @@ fn start_hub_with(dir: &Path, more: &[(&str, PathBuf)]) -> Hub {
         "GAMMA_ATOMSIM",
         "GAMMA_ELECTRONSIM",
         "GAMMA_LIGHTSIM_QUANTUM",
+        "GAMMA_PIC4D",
+        "PIC4D_BLENDER",
     ] {
         cmd.env_remove(k);
     }
@@ -770,6 +772,520 @@ DOC"#,
     );
     let (text, err) = tool(6, "study_run", json!({"name": "beam", "device": "cpu"}));
     assert!(err && text.contains("not a valid study"), "{text}");
+    drop(stdin);
+    let _ = mcp.wait();
+}
+
+/// Films: a scene written from the layout and the stack, a field file from a run, renders by a
+/// stand-in for pic4D (Blender's `Saved:` lines, frames, a video), cancelling a render ends the
+/// program it started, and the same through the CLI and the MCP server.
+#[cfg(unix)]
+#[test]
+fn films_with_pic4d() {
+    let d = tempfile::tempdir().unwrap();
+    let root = make_project(d.path());
+    let bin = d.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let frame = d.path().join("frame.png");
+    let pic4d = script(
+        &bin,
+        "pic4d",
+        &format!(
+            r#"[ "$1" = render ] || {{ echo "unexpected: $*" >&2; exit 2; }}
+scene=$2; shift 2
+out=; fps=; seconds=; mp4=; blender=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out=$2; shift;;
+    --fps) fps=$2; shift;;
+    --seconds) seconds=$2; shift;;
+    --mp4) mp4=$2; shift;;
+    --blender) blender=$2; shift;;
+    --style|--size|--samples|--move) shift;;
+  esac
+  shift
+done
+mkdir -p "$out/frames"
+echo $$ > "$out/pid"
+if grep -q '^mode = "field"' "$scene"; then
+  f=$(sed -n 's/^field = "\(.*\)"/\1/p' "$scene")
+  [ -f "$(dirname "$scene")/$f" ] || {{ echo "no field file $f" >&2; exit 3; }}
+  echo "field file $f"
+fi
+"$blender" --version
+n=$((fps * seconds)); i=1
+while [ $i -le $n ]; do
+  f=$(printf '%s/frames/frame_%04d.png' "$out" $i)
+  cp '{frame}' "$f"
+  echo "Fra:$i Mem:1M | Rendering 16 / 16 samples"
+  echo "Saved: '$f'"
+  case "$scene" in *slow*) sleep 30;; esac
+  i=$((i+1))
+done
+[ -z "$mp4" ] || printf 'not really an mp4' > "$mp4""#,
+            frame = frame.display()
+        ),
+    );
+    let blender = script(&bin, "blender", r#"echo "Blender 4.2.9""#);
+    script(&bin, "ffmpeg", "exit 0");
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let hub = start_hub_with(
+        d.path(),
+        &[
+            ("GAMMA_PIC4D", pic4d),
+            ("PIC4D_BLENDER", blender),
+            ("PATH", PathBuf::from(path)),
+        ],
+    );
+    let id = hub.post("/api/open", json!({"path": root}))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let pp = |s: &str| format!("/api/p/{id}{s}");
+    std::fs::write(
+        &frame,
+        hub.bytes(&pp("/render?view=layout&width=64&height=36")),
+    )
+    .unwrap();
+    let wait = |jid: &str, what: &str| -> Value {
+        let t0 = Instant::now();
+        loop {
+            let j = hub.get(&format!("/api/films/jobs/{jid}"));
+            if ["done", "failed", "cancelled"].contains(&j["status"].as_str().unwrap()) {
+                return j;
+            }
+            assert!(
+                t0.elapsed() < Duration::from_secs(300),
+                "{what} did not finish: {j}"
+            );
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    };
+
+    let l = hub.get(&pp("/films"));
+    assert_eq!(
+        l["pic4d"].as_str().map(|p| p.ends_with("pic4d")),
+        Some(true),
+        "{l}"
+    );
+    assert_eq!(l["blender"]["version"], "4.2.9", "{l}");
+    assert_eq!(l["ffmpeg"], true);
+    assert_eq!(l["films"].as_array().unwrap().len(), 0);
+
+    // a film of the simulated wave needs a run with a plane monitor
+    let job = hub.post(&pp("/sims/wire/run"), json!({"device": "cpu"}));
+    let jid = job["id"].as_str().unwrap().to_string();
+    let t0 = Instant::now();
+    while !["done", "failed"].contains(
+        &hub.get(&format!("/api/jobs/{jid}"))["status"]
+            .as_str()
+            .unwrap(),
+    ) {
+        assert!(
+            t0.elapsed() < Duration::from_secs(300),
+            "run did not finish"
+        );
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    let v = hub.post(
+        &pp("/films"),
+        json!({"name": "wave", "field": "wire", "camera": "topdown"}),
+    );
+    assert_eq!(v["scene"], "films/wave.toml", "{v}");
+    let scene = std::fs::read_to_string(root.join("films/wave.toml")).unwrap();
+    for want in [
+        "gds = \"../build/wire.gds\"",
+        "cell = \"wire\"",
+        "role = \"core\"",
+        "material = \"si\"",
+        "mode = \"field\"",
+        "field = \"../build/films/wave/field.npz\"",
+        "move = \"topdown\"",
+    ] {
+        assert!(scene.contains(want), "{want} missing in\n{scene}");
+    }
+    let manifest = std::fs::read_to_string(root.join("gamma.toml")).unwrap();
+    assert!(
+        manifest.contains("[[film]]") && manifest.contains("name = \"wave\""),
+        "{manifest}"
+    );
+    // a name is used once; overwrite writes the scene again
+    let r = reqwest::blocking::Client::new()
+        .post(format!("{}{}", hub.url, pp("/films")))
+        .bearer_auth(&hub.token)
+        .json(&json!({"name": "wave"}))
+        .send()
+        .unwrap();
+    assert!(r.status().is_client_error(), "{}", r.status());
+
+    let job = hub.post(
+        &pp("/films/wave/render"),
+        json!({"quality": "preview", "seconds": 1, "fps": 4}),
+    );
+    let jid = job["id"].as_str().unwrap().to_string();
+    let j = wait(&jid, "the preview");
+    assert_eq!(j["status"], "done", "{j}");
+    assert_eq!(
+        (j["frames"].as_u64(), j["rendered"].as_u64()),
+        (Some(4), Some(4)),
+        "{j}"
+    );
+    let run = j["run"].as_str().unwrap().to_string();
+    let dir = root.join("results/films/wave").join(&run);
+    // the field file the scene names: pic4D's arrays in a ZIP
+    let npz = std::fs::read(root.join("build/films/wave/field.npz")).unwrap();
+    assert!(npz.starts_with(b"PK\x03\x04"));
+    for name in [
+        "E.npy",
+        "u.npy",
+        "v.npy",
+        "wavelength_nm.npy",
+        "plane.npy",
+        "offset_um.npy",
+    ] {
+        assert!(
+            npz.windows(name.len()).any(|w| w == name.as_bytes()),
+            "{name} missing"
+        );
+    }
+    let rj: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(rj["status"], "done", "{rj}");
+    assert_eq!(rj["rendered"], 4);
+    assert_eq!(rj["video"], "wave.mp4");
+    assert_eq!(rj["field"]["simulation"], "wire");
+    assert_eq!(rj["field"]["monitor"], "top");
+    assert_eq!(rj["field"]["component"], "Ey");
+    assert_eq!(rj["settings"]["size"], "640x360");
+    let log = std::fs::read_to_string(dir.join("log.txt")).unwrap();
+    assert!(
+        log.contains("field file") && log.contains("Blender 4.2.9"),
+        "{log}"
+    );
+    let ignore = std::fs::read_to_string(dir.join(".gitignore")).unwrap();
+    assert!(ignore.contains("frames/") && ignore.contains("*.mp4"));
+    let png = hub.bytes(&pp("/films/wave/frame"));
+    assert_eq!(png, std::fs::read(&frame).unwrap());
+    let png = hub.bytes(&pp(&format!("/films/wave/frame?run={run}&n=4")));
+    assert!(png.starts_with(&[0x89, b'P', b'N', b'G']));
+    let r = reqwest::blocking::Client::new()
+        .get(format!(
+            "{}{}",
+            hub.url,
+            pp(&format!("/films/wave/video?run={run}"))
+        ))
+        .bearer_auth(&hub.token)
+        .header("Range", "bytes=4-9")
+        .send()
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 206);
+    assert_eq!(r.bytes().unwrap().as_ref(), b"really");
+    let l = hub.get(&pp("/films"));
+    assert_eq!(l["films"][0]["runs"][0]["id"], run.as_str(), "{l}");
+
+    // light drawn along the guides, rendered from the CLI
+    let v = hub.post(&pp("/films"), json!({"name": "paths", "source": "o1"}));
+    assert_eq!(v["scene"], "films/paths.toml", "{v}");
+    let scene = std::fs::read_to_string(root.join("films/paths.toml")).unwrap();
+    assert!(
+        scene.contains("mode = \"path\"") && scene.contains("source = [-1"),
+        "{scene}"
+    );
+    let cli = |args: &[&str]| -> (bool, String) {
+        let mut cmd = Command::new(GAMMA);
+        cmd.args(args).current_dir(&root);
+        for (k, v) in &hub.env {
+            cmd.env(k, v);
+        }
+        let o = cmd.output().unwrap();
+        (
+            o.status.success(),
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr)
+            ),
+        )
+    };
+    let (ok, text) = cli(&["film", "paths", "--render", "--preview", "--seconds", "1"]);
+    assert!(ok && text.contains("frame"), "{text}");
+    let (ok, text) = cli(&["film"]);
+    assert!(
+        ok && text.contains("wave") && text.contains("paths"),
+        "{text}"
+    );
+
+    // cancelling a render ends pic4D and the processes it started
+    hub.post(&pp("/films"), json!({"name": "slow"}));
+    let job = hub.post(&pp("/films/slow/render"), json!({"quality": "preview"}));
+    let jid = job["id"].as_str().unwrap().to_string();
+    let t0 = Instant::now();
+    while hub.get(&format!("/api/films/jobs/{jid}"))["rendered"].as_u64() != Some(1) {
+        assert!(t0.elapsed() < Duration::from_secs(60), "no first frame");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    hub.post(&format!("/api/films/jobs/{jid}/cancel"), json!({}));
+    let j = wait(&jid, "the cancelled render");
+    assert_eq!(j["status"], "cancelled", "{j}");
+    let run = j["run"].as_str().unwrap();
+    let pid =
+        std::fs::read_to_string(root.join("results/films/slow").join(run).join("pid")).unwrap();
+    let t0 = Instant::now();
+    while Command::new("kill")
+        .args(["-0", pid.trim()])
+        .stderr(Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+    {
+        assert!(
+            t0.elapsed() < Duration::from_secs(10),
+            "pic4D is still running"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // an agent, through the MCP server
+    let mut cmd = Command::new(GAMMA);
+    cmd.args(["mcp", "--project"])
+        .arg(&root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    for (k, v) in &hub.env {
+        cmd.env(k, v);
+    }
+    let mut mcp = cmd.spawn().unwrap();
+    let mut stdin = mcp.stdin.take().unwrap();
+    let mut out = BufReader::new(mcp.stdout.take().unwrap());
+    let mut tool = |id: u64, name: &str, args: Value| -> Value {
+        writeln!(
+            stdin,
+            "{}",
+            json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": args}})
+        )
+        .unwrap();
+        stdin.flush().unwrap();
+        let mut line = String::new();
+        out.read_line(&mut line).unwrap();
+        serde_json::from_str::<Value>(&line).unwrap()["result"].clone()
+    };
+    let r = tool(1, "film_list", json!({}));
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("\"slow\"") && text.contains("\"4.2.9\""),
+        "{text}"
+    );
+    let r = tool(
+        2,
+        "film_render",
+        json!({"name": "paths", "quality": "preview", "seconds": 1, "fps": 2, "wait_s": 120}),
+    );
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("\"done\""), "{text}");
+    let r = tool(3, "film_view", json!({"name": "paths", "frame": "latest"}));
+    assert_eq!(r["content"][0]["type"], "image", "{r}");
+    let r = tool(4, "film_view", json!({"name": "paths", "frame": 99}));
+    assert_eq!(r["isError"], true, "{r}");
+    drop(stdin);
+    let _ = mcp.wait();
+}
+
+/// PDKs: the kits of the project's Python, a kit's cells, one cell built and drawn, using a kit
+/// (gamma.toml and stack.toml), pointing at a cell in the PDK view, placing a cell in a netlist,
+/// and the same through the CLI and the MCP server. Without GAMMA_TEST_PDK_PYTHON (a Python
+/// with gdsfactory and gamma_pic) only the list and the checks of names run.
+#[test]
+fn pdks_of_the_projects_python() {
+    let d = tempfile::tempdir().unwrap();
+    let root = make_project(d.path());
+    let py = std::env::var("GAMMA_TEST_PDK_PYTHON")
+        .ok()
+        .filter(|s| !s.is_empty());
+    let interpreter = py
+        .clone()
+        .unwrap_or_else(|| if cfg!(windows) { "python" } else { "python3" }.to_string());
+    let m = std::fs::read_to_string(root.join("gamma.toml")).unwrap();
+    std::fs::write(
+        root.join("gamma.toml"),
+        format!(
+            "[python]\ninterpreter = {}\n\n{m}",
+            toml::Value::String(interpreter.replace('\\', "/"))
+        ),
+    )
+    .unwrap();
+    let hub = start_hub(d.path());
+    let id = hub.post("/api/open", json!({"path": root}))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let pp = |s: &str| format!("/api/p/{id}{s}");
+    let status = |path: &str| {
+        reqwest::blocking::Client::new()
+            .get(format!("{}{}", hub.url, path))
+            .bearer_auth(&hub.token)
+            .send()
+            .unwrap()
+            .status()
+            .as_u16()
+    };
+
+    let l = hub.get(&pp("/pdks"));
+    let kits = l["pdks"].as_array().unwrap();
+    assert!(kits.len() >= 10, "{l}");
+    assert!(kits.iter().all(|k| k["installed"].is_boolean()), "{l}");
+    assert_eq!(l["active"], "gdsfactory.gpdk");
+    assert_eq!(status(&pp("/pdks/os%3Brm")), 400);
+    assert_eq!(status(&pp("/pdks/gdsfactory.gpdk/cells/a..b")), 400);
+    if py.is_none() {
+        return;
+    }
+
+    let info = hub.get(&pp("/pdks/gdsfactory.gpdk"));
+    assert!(info["cells"].as_array().unwrap().len() > 100, "{info}");
+    assert_eq!(info["active"], true);
+    assert!(info["stack"]["layer"].as_array().unwrap().len() > 3);
+    let cell = hub.get(&pp(
+        "/pdks/gdsfactory.gpdk/cells/mmi1x2?settings=%7B%22width_mmi%22%3A6%7D",
+    ));
+    assert_eq!(cell["ports"].as_array().unwrap().len(), 3, "{cell}");
+    assert_eq!(cell["settings"]["width_mmi"], 6);
+    let png = hub.bytes(&pp("/pdks/active/cells/mmi1x2/render?width=300&height=200"));
+    assert!(png.starts_with(&[0x89, b'P', b'N', b'G']));
+    assert_eq!(status(&pp("/pdks/gdsfactory.gpdk/cells/no_such_cell")), 400);
+    let t = hub.post(&pp("/pdks/gdsfactory.gpdk/thumbnails"), json!({}));
+    assert_eq!(t["started"], true, "{t}");
+
+    // use the kit: [layout] pdk and its layer stack
+    let u = hub.post(&pp("/pdks/use"), json!({"pdk": "gdsfactory.gpdk"}));
+    assert_eq!(u["stack"], "stack.toml", "{u}");
+    let manifest = std::fs::read_to_string(root.join("gamma.toml")).unwrap();
+    assert!(manifest.contains("pdk = \"gdsfactory.gpdk\""), "{manifest}");
+    let stack = std::fs::read_to_string(root.join("stack.toml")).unwrap();
+    assert!(
+        stack.contains("from the kit's LayerStack") && stack.contains("name = \"core\""),
+        "{stack}"
+    );
+
+    // the agent points at a cell: an event every window follows
+    hub.post(
+        &pp("/pdks/show"),
+        json!({"cell": "mmi1x2", "settings": {"width_mmi": 6}}),
+    );
+    let ev = hub.get(&pp("/events?limit=200"));
+    assert!(
+        ev.as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["kind"] == "pdk.show" && e["data"]["cell"] == "mmi1x2"),
+        "{ev}"
+    );
+    let r = reqwest::blocking::Client::new()
+        .post(format!("{}{}", hub.url, pp("/pdks/show")))
+        .bearer_auth(&hub.token)
+        .json(&json!({"cell": "no_such_cell"}))
+        .send()
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 400);
+
+    // placing a cell: the project gets a script that builds the netlist with its kit
+    let r = hub.post(
+        &pp("/netlist/place"),
+        json!({"name": "split", "component": "mmi1x2", "settings": {"width_mmi": 6}}),
+    );
+    assert_eq!(r["built"], true, "{r}");
+    assert!(root.join("layout/top.py").is_file() && root.join("layout/top.pic.yml").is_file());
+    let lay = hub.get(&pp("/layout"));
+    assert!(
+        lay["layout"]["top"].as_str().unwrap().starts_with("top"),
+        "{lay}"
+    );
+
+    // the CLI
+    let cli = |args: &[&str]| -> String {
+        let mut cmd = Command::new(GAMMA);
+        cmd.args(args).current_dir(&root);
+        for (k, v) in &hub.env {
+            cmd.env(k, v);
+        }
+        let o = cmd.output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).to_string()
+    };
+    let text = cli(&["pdk"]);
+    assert!(text.contains("* gdsfactory.gpdk"), "{text}");
+    let text = cli(&["pdk", "gdsfactory.gpdk", "--filter", "mmi1x2"]);
+    assert!(
+        text.contains("mmi1x2") && text.contains("width_mmi="),
+        "{text}"
+    );
+    let f = d.path().join("mmi.png");
+    let text = cli(&[
+        "pdk",
+        "gdsfactory.gpdk",
+        "mmi1x2",
+        "--png",
+        f.to_str().unwrap(),
+    ]);
+    assert!(text.contains("port o1") && f.is_file(), "{text}");
+
+    // an agent, through the MCP server
+    let mut cmd = Command::new(GAMMA);
+    cmd.args(["mcp", "--project"])
+        .arg(&root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    for (k, v) in &hub.env {
+        cmd.env(k, v);
+    }
+    let mut mcp = cmd.spawn().unwrap();
+    let mut stdin = mcp.stdin.take().unwrap();
+    let mut out = BufReader::new(mcp.stdout.take().unwrap());
+    let mut tool = |id: u64, name: &str, args: Value| -> Value {
+        writeln!(
+            stdin,
+            "{}",
+            json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": args}})
+        )
+        .unwrap();
+        stdin.flush().unwrap();
+        let mut line = String::new();
+        out.read_line(&mut line).unwrap();
+        serde_json::from_str::<Value>(&line).unwrap()["result"].clone()
+    };
+    let r = tool(1, "pdk_list", json!({}));
+    assert!(
+        r["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("cspdk.si220"),
+        "{r}"
+    );
+    let r = tool(2, "pdk_cells", json!({"filter": "ring"}));
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("ring_single") && !text.contains("\"mmi1x2\""),
+        "{text}"
+    );
+    let r = tool(
+        3,
+        "pdk_cell",
+        json!({"cell": "mmi1x2", "settings": {"length_mmi": 12}}),
+    );
+    assert_eq!(r["content"][1]["type"], "image", "{r}");
+    assert!(
+        r["content"][0]["text"].as_str().unwrap().contains("\"o3\""),
+        "{r}"
+    );
+    let r = tool(4, "pdk_show", json!({"cell": "ring_single"}));
+    assert_ne!(r["isError"], true, "{r}");
+    let r = tool(5, "pdk_install", json!({"package": "requests"}));
+    assert_eq!(r["isError"], true, "{r}");
     drop(stdin);
     let _ = mcp.wait();
 }

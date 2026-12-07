@@ -567,6 +567,7 @@ pub fn init_project(root: &Path, name: Option<&str>) -> Result<()> {
         ports: None,
         top: None,
         stack: "stack.toml".into(),
+        pdk: None,
     });
     gamma_core::fsutil::atomic_write(&mf, toml::to_string_pretty(&m)?.as_bytes())?;
     let st = root.join("stack.toml");
@@ -711,6 +712,7 @@ pub fn init_from_gds(
         ports: ports_rel,
         top: Some(top),
         stack: "stack.toml".into(),
+        pdk: None,
     });
     gamma_core::fsutil::atomic_write(
         &root.join(gamma_core::project::MANIFEST),

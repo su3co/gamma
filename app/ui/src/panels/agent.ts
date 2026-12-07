@@ -67,9 +67,9 @@ export class AgentPanel {
   private msg(cls: string, text: string) {
     const m = el("div", { class: `msg ${cls}` });
     // object references become chips that select the object
-    const parts = text.split(/((?:port|poly|layer|cell|monitor|source|sim|point|run):[\w./#,:-]+)/g);
+    const parts = text.split(/((?:port|poly|layer|cell|monitor|source|sim|point|run|film|pdk):[\w./#,:-]+)/g);
     for (const p of parts) {
-      if (/^(port|poly|layer|cell|monitor|source|sim|point|run):/.test(p)) m.append(el("span", { class: "refchip", role: "button", tabindex: "0", onclick: () => store.select({ reference: p, description: p }) }, p));
+      if (/^(port|poly|layer|cell|monitor|source|sim|point|run|film|pdk):/.test(p)) m.append(el("span", { class: "refchip", role: "button", tabindex: "0", onclick: () => store.select({ reference: p, description: p }) }, p));
       else m.append(p);
     }
     this.log.append(m);

@@ -16,3 +16,4 @@ __pycache__/
 /examples/*/.gamma/local/
 *.egg-info/
 !/tests/fixtures/*/build/
+/python/build/

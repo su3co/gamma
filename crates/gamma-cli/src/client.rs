@@ -117,11 +117,30 @@ impl Client {
         &self,
         id: &str,
         timeout: Option<Duration>,
+        tick: impl FnMut(&Value),
+    ) -> Result<Value> {
+        self.wait_on(&format!("/api/jobs/{id}"), timeout, tick)
+    }
+
+    /// Wait for a film render (as `wait_job` for a simulation).
+    pub fn wait_film(
+        &self,
+        id: &str,
+        timeout: Option<Duration>,
+        tick: impl FnMut(&Value),
+    ) -> Result<Value> {
+        self.wait_on(&format!("/api/films/jobs/{id}"), timeout, tick)
+    }
+
+    fn wait_on(
+        &self,
+        path: &str,
+        timeout: Option<Duration>,
         mut tick: impl FnMut(&Value),
     ) -> Result<Value> {
         let t0 = std::time::Instant::now();
         loop {
-            let j = self.get(&format!("/api/jobs/{id}"))?;
+            let j = self.get(path)?;
             tick(&j);
             match j["status"].as_str() {
                 Some("done") | Some("failed") | Some("cancelled") => return Ok(j),

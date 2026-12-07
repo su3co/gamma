@@ -28,8 +28,12 @@ same tools you use, and every view follows its edits as it makes them.
   energy decay, live field slice), results (S-parameters, spectra, field maps,
   time series), history (checkpoints, layout and result diffs, review
   comments), quantum circuits (HOM dips, output distributions, transfer
-  matrices), and studies of the other engines with their tables and curves.
-  WebGL2 rendering keeps large layouts interactive.
+  matrices), studies of the other engines with their tables and curves,
+  films of the chip with light travelling through it (rendered by
+  [pic4D](https://github.com/su3co/pic4D) in Blender), and the cells of
+  gdsfactory's open PDKs (CORNERSTONE, SiEPIC EBeam, the generic kit, the
+  quantum kit, open CMOS processes). WebGL2 rendering keeps large layouts
+  interactive.
 - **Three engines, one project**: lightsim for light (FDTD in process, and
   circuits of quantum light), atomsim for structures and MEMS (modes,
   electrostatic actuation and pull-in, piezoelectricity, heat, acoustics,
@@ -41,13 +45,14 @@ same tools you use, and every view follows its edits as it makes them.
   or several), and GPU servers over SSH — design on a laptop, simulate on an
   RTX PRO 6000 or a GB10, with progress and field slices streamed back.
   Device, memory and time estimates before every run.
-- **Built for agents**: an MCP server with 37 tools (inspect layout and
-  stack, place and route gdsfactory components, set up and run simulations,
-  circuits and studies, read results, design-rule and consistency checks,
-  render any view as an image), a CLI with the same verbs, skills for
-  gdsfactory and each engine, a design history with a checkpoint at the end
-  of every agent turn, and click-to-reference: select a port or monitor and
-  ask about it.
+- **Built for agents**: an MCP server with 49 tools (inspect layout and
+  stack, pick a PDK and its cells and show them to you, place and route
+  gdsfactory components, set up and run simulations, circuits and studies,
+  read results, design-rule and consistency checks, render any view as an
+  image, make and render films), a CLI with the same verbs, skills for
+  gdsfactory, each engine and pic4D, a design history with a checkpoint at
+  the end of every agent turn, and click-to-reference: select a port or
+  monitor and ask about it.
 - **One hub per machine** owns the event log, file watching, git, jobs and
   agent processes; the desktop window, browser tabs, the CLI and the MCP
   server are its clients.
@@ -160,6 +165,25 @@ where pip puts them, then next to gamma and on PATH; `GAMMA_ATOMSIM` and
 `GAMMA_ELECTRONSIM` name a program outright. Quantum circuits
 (`[[circuit]]`) run with the `lightsim` program, found the same way
 (`pip install lightsim`).
+
+## PDKs and films
+
+```bash
+pip install cspdk                          # an open PDK, in the project's Python environment
+gamma pdk                                  # the open kits and which are installed
+gamma pdk cspdk.si220 --filter mmi         # cells and their parameters
+gamma pdk cspdk.si220 mmi1x2 --settings '{"width_mmi": 8}' --png mmi.png
+gamma pdk cspdk.si220 --use                # [layout] pdk, and the kit's layer stack as stack.toml
+
+pip install "pic4d @ git+https://github.com/su3co/pic4D"   # and Blender 4.2 or later
+gamma film wave --new --field through      # a pic4D scene: the simulated wave of a run
+gamma film wave --render --preview         # 640x360, 2 s; then --render for the film
+```
+
+The PDKs view draws every cell of a kit and lets you change a cell's
+parameters and place it; the Films view shows the frames as Blender writes
+them and plays the film. An agent does the same with the `pdk_*` and
+`film_*` tools.
 
 ## Agents
 

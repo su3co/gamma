@@ -254,6 +254,87 @@ fn tools() -> Vec<Tool> {
             ),
         },
         Tool {
+            name: "film_list",
+            description: "Films of the project (the chip with light travelling through it, rendered in Blender by pic4D), their renders (frames, video, settings) and renders running now, with whether pic4D, Blender and ffmpeg are installed here, the styles and camera moves, the remote hosts and the simulations a field can come from.",
+            schema: obj(json!({}), &[]),
+        },
+        Tool {
+            name: "film_create",
+            description: "Make a film: write a pic4D scene file films/<name>.toml from the layout and the layer stack (core, slab, metal and cladding layers, the input port) and add [[film]] to gamma.toml. With `field` the light is the simulated wave (Re E e^-iwt) recorded by a frequency-domain monitor on a plane in that simulation's latest run, filmed as it travels; without it, pulses are drawn along the guides from the input port (an illustration, captioned as such). The scene file can be edited afterwards (pic4D's keys: frame, display, light, camera).",
+            schema: obj(
+                json!({"name": s("film name (letters, digits, - _ .)"), "field": s("simulation whose run gives the field (or sim/run); omit for light drawn along the guides"), "monitor": s("frequency-domain monitor of that run (default: its first plane parallel to the chip)"), "component": s("field component, e.g. Ey (default: the strongest electric one)"), "source": s("port where the light enters, for light drawn along the guides (default o1)"), "style": s("dark, white, black, blueprint or terminal (default dark)"), "camera": s("orbit, turntable, topdown, flyalong, push or still (default orbit)"), "size": s("frame size of a final render, e.g. 1920x1080 (default 1280x720)"), "seconds": n("length of a final render (default 6)"), "fps": n("frames a second (default 30)"), "description": s("what the film shows"), "overwrite": b("write the scene file of an existing film again")}),
+                &["name"],
+            ),
+        },
+        Tool {
+            name: "film_render",
+            description: "Render a film with pic4D in Blender, on this machine or a remote host; returns the render (a job). quality=preview (640x360, 2 s, quick: check the framing and the light first) or final (the film's size and length). Frames appear in the Films view as Blender writes them; follow with film_status, look with film_view. EEVEE takes about a second a frame at 1440x1080 on a GPU, much longer without one: state the time before long renders.",
+            schema: obj(
+                json!({"name": s("film name"), "quality": s("preview or final (default final)"), "style": s("override the film's style"), "camera": s("override the camera move"), "size": s("override the frame size"), "seconds": n("override the length"), "fps": n("override frames a second"), "samples": n("render samples (default 48, preview 16)"), "host": s("remote host (default: this machine)"), "wait_s": n("wait up to this many seconds for the render to finish")}),
+                &["name"],
+            ),
+        },
+        Tool {
+            name: "film_status",
+            description: "Film renders: status (queued, staging, running, fetching, done, failed, cancelled), frames rendered of how many, the last lines of the render's output and its error. One render with `job`, else all.",
+            schema: obj(json!({"job": s("render job id (default: all)")}), &[]),
+        },
+        Tool {
+            name: "film_cancel",
+            description: "Cancel a film render (it ends Blender too).",
+            schema: obj(json!({"job": s("render job id")}), &["job"]),
+        },
+        Tool {
+            name: "film_view",
+            description: "Look at a frame of a film's render as an image: the middle one by default (poster), or first, latest, or a frame number. The latest render with frames unless `run` names one.",
+            schema: obj(
+                json!({"name": s("film name"), "frame": s("poster, first, latest or a frame number"), "run": s("render id (default: the latest)")}),
+                &["name"],
+            ),
+        },
+        Tool {
+            name: "pdk_list",
+            description: "The open gdsfactory PDKs (process design kits) gamma knows: CORNERSTONE (cspdk.si220, si340, si500, sin200, sin300, ge_on_si), SiEPIC EBeam (ubcpdk), gdsfactory's generic kit (gdsfactory.gpdk), the quantum kit (qpdk) and open CMOS processes (sky130, gf180, ihp), whether each is installed in the project's Python environment, and the one the project uses ([layout] pdk).",
+            schema: obj(json!({}), &[]),
+        },
+        Tool {
+            name: "pdk_cells",
+            description: "Cells of a PDK: name, what it is (first line of its documentation) and parameters with defaults; with `filter`, only cells whose name or documentation contains the word (mmi, ring, grating, heater...). Also the kit's layers and cross-sections. The first call for a kit loads it (seconds).",
+            schema: obj(
+                json!({"pdk": s("PDK module, e.g. cspdk.si220 (default: the project's)"), "filter": s("a word in the cell's name or documentation")}),
+                &[],
+            ),
+        },
+        Tool {
+            name: "pdk_cell",
+            description: "Build one cell of a PDK with these settings (else its defaults) and look at it: its ports (name, position, width, direction), size, layers, and a picture of it.",
+            schema: obj(
+                json!({"pdk": s("PDK module (default: the project's)"), "cell": s("cell name, from pdk_cells"), "settings": json!({"type": "object", "description": "parameter values, e.g. {\"width_mmi\": 8}"})}),
+                &["cell"],
+            ),
+        },
+        Tool {
+            name: "pdk_show",
+            description: "Show a PDK, and a cell of it with settings, in the person's PDK view (it opens there): use it to point at what you picked or propose.",
+            schema: obj(
+                json!({"pdk": s("PDK module (default: the project's)"), "cell": s("cell to show"), "settings": json!({"type": "object", "description": "parameter values to show it with"})}),
+                &[],
+            ),
+        },
+        Tool {
+            name: "pdk_use",
+            description: "Use a PDK in the project: sets [layout] pdk in gamma.toml (netlists built with gamma_pic.build_netlist, and place_component, then take its cells) and, unless stack is false, writes its layer stack as stack.toml (replacing the project's; the checkpoint keeps the old one). Tell the person before replacing a stack they made.",
+            schema: obj(
+                json!({"pdk": s("PDK module, e.g. cspdk.si220"), "stack": b("write the kit's layer stack as stack.toml (default true)")}),
+                &["pdk"],
+            ),
+        },
+        Tool {
+            name: "pdk_install",
+            description: "Install one of the open PDK packages (cspdk, ubcpdk, qpdk, sky130, gf180, ihp-gdsfactory, or gdsfactory) into the project's Python environment with uv or pip. Ask the person first; it can take minutes.",
+            schema: obj(json!({"package": s("package name")}), &["package"]),
+        },
+        Tool {
             name: "circuit_list",
             description: "Quantum circuits of the project (run by lightsim's quantum engine) and whether the engine is installed.",
             schema: obj(json!({}), &[]),
@@ -525,7 +606,86 @@ impl Server {
                 }
                 jtext(&v)
             }
+            "film_list" => {
+                let mut v = c.get(&self.p("/films"))?;
+                // the last three renders of each film are enough to read
+                if let Some(fs) = v["films"].as_array_mut() {
+                    for f in fs {
+                        if let Some(r) = f["runs"].as_array_mut() {
+                            let n = r.len();
+                            if n > 3 {
+                                r.drain(..n - 3);
+                            }
+                        }
+                    }
+                }
+                jtext(&v)
+            }
+            "film_create" => {
+                let v = c.post(&self.p("/films"), args.clone())?;
+                text(format!("wrote {} and added film {} to gamma.toml:\n\n{}", v["scene"].as_str().unwrap_or(""), v["film"].as_str().unwrap_or(""), v["text"].as_str().unwrap_or("")))
+            }
+            "film_render" => {
+                let name = args["name"].as_str().context("name required")?;
+                let mut body = args.clone();
+                if let Some(o) = body.as_object_mut() {
+                    o.remove("name");
+                    o.remove("wait_s");
+                }
+                let job = c.post(&self.p(&format!("/films/{}/render", enc(name))), body)?;
+                let wait = args["wait_s"].as_f64().unwrap_or(0.0);
+                if wait > 0.0 {
+                    let id = job["id"].as_str().unwrap_or("").to_string();
+                    jtext(&c.wait_film(&id, Some(std::time::Duration::from_secs_f64(wait)), |_| {})?)
+                } else {
+                    jtext(&job)
+                }
+            }
+            "film_status" => match args["job"].as_str() {
+                Some(j) => jtext(&c.get(&format!("/api/films/jobs/{}", enc(j)))?),
+                None => jtext(&c.get(&format!("/api/films/jobs?project={}", self.project))?),
+            },
+            "film_cancel" => jtext(&c.post(&format!("/api/films/jobs/{}/cancel", enc(args["job"].as_str().context("job required")?)), json!({}))?),
+            "film_view" => {
+                let name = args["name"].as_str().context("name required")?;
+                let mut qs = vec![format!("n={}", enc(&match &args["frame"] { Value::Number(n) => n.to_string(), Value::String(s) => s.clone(), _ => "poster".into() }))];
+                if let Some(r) = args["run"].as_str() {
+                    qs.push(format!("run={}", enc(r)));
+                }
+                let png = c.get_bytes(&self.p(&format!("/films/{}/frame?{}", enc(name), qs.join("&"))))?;
+                use base64::Engine;
+                json!({"content": [{"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(png), "mimeType": "image/png"}]})
+            }
             "circuit_list" => jtext(&c.get(&self.p("/circuits"))?),
+            "pdk_list" => jtext(&c.get(&self.p("/pdks"))?),
+            "pdk_cells" => {
+                let m = args["pdk"].as_str().unwrap_or("active");
+                let info = c.get(&self.p(&format!("/pdks/{}", enc(m))))?;
+                let cells: Vec<Value> = gamma_hub::pdk::filter_cells(&info, args["filter"].as_str())
+                    .iter()
+                    .map(|x| json!({"name": x["name"], "doc": x["doc"], "params": gamma_hub::pdk::params_line(x)}))
+                    .collect();
+                jtext(&json!({"pdk": info["module"], "name": info["name"], "version": info["version"], "in_use": info["active"], "cells": cells, "of": info["cells"].as_array().map(|a| a.len()), "layers": info["layers"], "cross_sections": info["cross_sections"]}))
+            }
+            "pdk_cell" => {
+                let m = args["pdk"].as_str().unwrap_or("active");
+                let cell = args["cell"].as_str().context("cell required")?;
+                let settings = match &args["settings"] {
+                    Value::Object(o) if !o.is_empty() => format!("&settings={}", enc(&args["settings"].to_string())),
+                    _ => String::new(),
+                };
+                let base = format!("/pdks/{}/cells/{}", enc(m), enc(cell));
+                let v = c.get(&self.p(&format!("{base}?x=1{settings}")))?;
+                let png = c.get_bytes(&self.p(&format!("{base}/render?width=900&height=560{settings}")))?;
+                use base64::Engine;
+                json!({"content": [
+                    {"type": "text", "text": serde_json::to_string_pretty(&v)?},
+                    {"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(png), "mimeType": "image/png"}
+                ]})
+            }
+            "pdk_show" => jtext(&c.post(&self.p("/pdks/show"), json!({"pdk": args["pdk"], "cell": args["cell"], "settings": args["settings"]}))?),
+            "pdk_use" => jtext(&c.post(&self.p("/pdks/use"), json!({"pdk": args["pdk"], "stack": args["stack"].as_bool().unwrap_or(true)}))?),
+            "pdk_install" => jtext(&c.post(&self.p("/pdks/install"), json!({"package": args["package"]}))?),
             "circuit_view" => jtext(&c.get(&self.p(&format!("/circuits/{}", enc(args["name"].as_str().context("name required")?))))?),
             "circuit_run" => jtext(&c.post(&self.p(&format!("/circuits/{}/run", enc(args["name"].as_str().context("name required")?))), json!({}))?),
             "circuit_results" => jtext(&c.get(&self.p(&format!("/circuits/{}/results", enc(args["name"].as_str().context("name required")?))))?),

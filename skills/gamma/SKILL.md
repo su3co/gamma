@@ -32,6 +32,14 @@ project's files and gamma's tools, and look at what you made.
    each turn is checkpointed automatically). `checkpoint_diff` compares
    layouts and results.
 
+## PDKs and films
+
+- PDKs: `pdk_list`, `pdk_cells`, `pdk_cell` (a picture and the ports of a
+  cell), `pdk_show` (open it in the person's PDK view), `pdk_use` (the kit
+  and its layer stack for the project). See the gdsfactory-pic skill.
+- Films: the chip in 3-D with light travelling through it, rendered by pic4D
+  in Blender (`film_*` tools). See the pic4d skill.
+
 ## More than light
 
 `engines_list` names every solver and whether it is installed. Besides the
@@ -51,7 +59,8 @@ Results travel between them as files: S-parameters as Touchstone
 
 Objects are named the same way everywhere: `port:o1`, `layer:1/0`,
 `poly:1/0#3`, `cell:mmi`, `sim:through`, `monitor:through/m_o2`,
-`source:through/src_o1`, `point:1.2,-0.4` (µm). Use them in your replies; the
+`source:through/src_o1`, `point:1.2,-0.4` (µm), `film:wave`,
+`pdk:cspdk.si220/mmi1x2`. Use them in your replies; the
 person can click them.
 
 ## Units

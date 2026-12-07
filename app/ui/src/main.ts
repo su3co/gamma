@@ -11,13 +11,15 @@ import { RunView } from "./views/run";
 import { ResultsView } from "./views/results";
 import { CircuitView } from "./views/circuit";
 import { StudiesView } from "./views/studies";
+import { FilmsView } from "./views/films";
+import { PdksView } from "./views/pdks";
 import { HistoryView } from "./views/history";
 import { Tree } from "./panels/tree";
 import { Inspector } from "./panels/inspector";
 import { AgentPanel } from "./panels/agent";
 import { openSettings, startupUpdateCheck, markHealthy } from "./settings";
 
-const TABS: [Tab, string][] = [["layout", "Layout"], ["3d", "3-D"], ["setup", "Set-up"], ["run", "Run"], ["results", "Results"], ["circuit", "Circuit"], ["studies", "Studies"], ["history", "History"]];
+const TABS: [Tab, string][] = [["layout", "Layout"], ["3d", "3-D"], ["setup", "Set-up"], ["run", "Run"], ["results", "Results"], ["circuit", "Circuit"], ["studies", "Studies"], ["films", "Films"], ["pdks", "PDKs"], ["history", "History"]];
 
 async function boot() {
   document.documentElement.dataset.theme = store.theme;
@@ -82,7 +84,7 @@ async function openProject(project: any, hubInfo: any) {
   const app = document.getElementById("app")!;
   const nav = el("nav", { class: "tabs", role: "tablist", "aria-label": "Views" });
   const tabs = TABS.map(([t, label], i) => {
-    const a = el("a", { role: "tab", tabindex: "0", "aria-selected": "false", "data-tab": t, onclick: () => store.setTab(t), onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") store.setTab(t); } }, label, el("span", { class: "key" }, String(i + 1)));
+    const a = el("a", { role: "tab", tabindex: "0", "aria-selected": "false", "data-tab": t, onclick: () => store.setTab(t), onkeydown: (e: KeyboardEvent) => { if (e.key === "Enter") store.setTab(t); } }, label, el("span", { class: "key" }, String((i + 1) % 10)));
     nav.append(a);
     return a;
   });
@@ -105,7 +107,7 @@ async function openProject(project: any, hubInfo: any) {
   status.append(conn, msg, job, cursor, el("span", {}, `gamma ${hubInfo.version}`));
   app.replaceChildren(header, el("main", { class: "work" }, el("aside", { class: "left" }, tree.root), view, el("aside", { class: "right" }, inspector.root, agent.root)), status);
 
-  const views = { layout: new LayoutView(), "3d": new View3D(), setup: new SetupView(), run: new RunView(), results: new ResultsView(), circuit: new CircuitView(), studies: new StudiesView(), history: new HistoryView() };
+  const views = { layout: new LayoutView(), "3d": new View3D(), setup: new SetupView(), run: new RunView(), results: new ResultsView(), circuit: new CircuitView(), studies: new StudiesView(), films: new FilmsView(), pdks: new PdksView(), history: new HistoryView() };
   const show = (t: Tab) => {
     tabs.forEach((a) => a.setAttribute("aria-selected", String(a.dataset.tab === t)));
     const v = (views as any)[t];
@@ -117,6 +119,8 @@ async function openProject(project: any, hubInfo: any) {
     if (t === "results") { views.results.renderRuns(); views.results.load(); }
     if (t === "circuit") views.circuit.load();
     if (t === "studies") views.studies.load();
+    if (t === "films") views.films.load();
+    if (t === "pdks") views.pdks.load();
     if (t === "history") views.history.load();
     localStorage.setItem("gamma-tab", t);
   };
@@ -143,7 +147,8 @@ async function openProject(project: any, hubInfo: any) {
     const typing = (e.target as HTMLElement).matches("input, textarea, select");
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); palette(); return; }
     if (typing) return;
-    if (/^[1-8]$/.test(e.key) && !e.metaKey && !e.ctrlKey) store.setTab(TABS[Number(e.key) - 1][0]);
+    // 1 to 9, then 0 for the tenth view
+    if (/^[0-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey && TABS[(Number(e.key) + 9) % 10]) store.setTab(TABS[(Number(e.key) + 9) % 10][0]);
     else if (e.key === "Escape") store.select(null);
     else if (e.key === "/") { e.preventDefault(); agent.input.focus(); }
   });
@@ -165,7 +170,7 @@ async function runChecks() {
 function palette() {
   if (document.querySelector(".palette")) return;
   const cmds: [string, string, () => void][] = [
-    ...TABS.map(([t, l], i) => [`Go to ${l}`, String(i + 1), () => store.setTab(t)] as [string, string, () => void]),
+    ...TABS.map(([t, l], i) => [`Go to ${l}`, String((i + 1) % 10), () => store.setTab(t)] as [string, string, () => void]),
     ["Build everything", "", () => store.hub.post(store.p("/build"), { target: "all" }).catch((e) => toast(e.message, "err"))],
     ["Run checks", "", runChecks],
     ["Create checkpoint", "", () => store.hub.post(store.p("/checkpoints"), { message: "Checkpoint" }).then(() => toast("Checkpoint created", "ok", 2500))],

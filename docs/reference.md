@@ -219,6 +219,47 @@ gamma study [<NAME>] [OPTIONS]
 | `--field <FIELD>` | Cut a field of the latest atomsim run (u, modes, temperature, ...): its range on one plane |
 | `--cut <KEY=VALUE>` | With --field: key=value among index (a mode, from 0), part (magnitude, x, y, z, re, im), normal (x, y, z), position (node or element along the normal), run |
 
+### `gamma film`
+
+Films of the chip with light travelling through it (pic4D in Blender): list them, make one, render one
+
+```text
+gamma film [<NAME>] [OPTIONS]
+```
+
+| Argument | Meaning |
+|---|---|
+| `<NAME>` | Film name (default: list the films and their renders) |
+| `--new` | Make the film: write its pic4D scene from the layout and stack and add [[film]] to gamma.toml |
+| `--field <FIELD>` | With --new: the simulation whose latest run gives the field (else light drawn along the guides) |
+| `--render` | Render the film |
+| `--preview` | With --render: a quick preview (640x360, 2 s) instead of the final render |
+| `--style <STYLE>` | Style: dark, white, black, blueprint or terminal |
+| `--camera <CAMERA>` | Camera move: orbit, turntable, topdown, flyalong, push or still |
+| `--size <SIZE>` | Frame size, e.g. 1920x1080 |
+| `--seconds <SECONDS>` | Length in seconds |
+| `--host <HOST>` | With --render: render on this remote host |
+| `--detach` | With --render: return at once instead of following the render |
+
+### `gamma pdk`
+
+gdsfactory PDKs: the open kits and which are installed, a kit's cells, one cell, using a kit
+
+```text
+gamma pdk [<PDK>] [<CELL>] [OPTIONS]
+```
+
+| Argument | Meaning |
+|---|---|
+| `<PDK>` | PDK module, e.g. cspdk.si220 (default: list the kits) |
+| `<CELL>` | A cell of the kit: build it and show its ports and size |
+| `--filter <FILTER>` | With a kit: only cells whose name or documentation contains this word |
+| `--settings <SETTINGS>` | With a cell: parameter values as JSON, e.g. '{"width_mmi": 8}' |
+| `--png <PNG>` | With a cell: write a picture of it to this PNG file |
+| `--use` | Use the kit in the project ([layout] pdk) and write its layer stack as stack.toml |
+| `--keep-stack` | With --use: keep the project's stack.toml |
+| `--install <INSTALL>` | Install one of the open kits' packages (cspdk, ubcpdk, qpdk, ...) into the project's Python |
+
 ### `gamma view`
 
 Render a viewer to PNG: gamma view layout -o out.png [key=value ...]
@@ -370,7 +411,7 @@ gamma stop
 
 ## MCP tools
 
-`gamma mcp` serves 37 tools to an agent over standard input and output (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it makes them. Lengths are in µm unless a description says otherwise.
+`gamma mcp` serves 49 tools to an agent over standard input and output (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it makes them. Lengths are in µm unless a description says otherwise.
 
 ### `project_info`
 
@@ -675,6 +716,126 @@ One plane of a field that an atomsim run kept on its grid (the `fields` of study
 | `position` | integer | node or element along the normal (default: the middle) |
 | `run` | string | run id (default: the latest) |
 | `values` | boolean | include the values of the plane |
+
+### `film_list`
+
+Films of the project (the chip with light travelling through it, rendered in Blender by pic4D), their renders (frames, video, settings) and renders running now, with whether pic4D, Blender and ffmpeg are installed here, the styles and camera moves, the remote hosts and the simulations a field can come from.
+
+No parameters.
+
+### `film_create`
+
+Make a film: write a pic4D scene file films/<name>.toml from the layout and the layer stack (core, slab, metal and cladding layers, the input port) and add [[film]] to gamma.toml. With `field` the light is the simulated wave (Re E e^-iwt) recorded by a frequency-domain monitor on a plane in that simulation's latest run, filmed as it travels; without it, pulses are drawn along the guides from the input port (an illustration, captioned as such). The scene file can be edited afterwards (pic4D's keys: frame, display, light, camera).
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `camera` | string | orbit, turntable, topdown, flyalong, push or still (default orbit) |
+| `component` | string | field component, e.g. Ey (default: the strongest electric one) |
+| `description` | string | what the film shows |
+| `field` | string | simulation whose run gives the field (or sim/run); omit for light drawn along the guides |
+| `fps` | number | frames a second (default 30) |
+| `monitor` | string | frequency-domain monitor of that run (default: its first plane parallel to the chip) |
+| `name` | string, required | film name (letters, digits, - _ .) |
+| `overwrite` | boolean | write the scene file of an existing film again |
+| `seconds` | number | length of a final render (default 6) |
+| `size` | string | frame size of a final render, e.g. 1920x1080 (default 1280x720) |
+| `source` | string | port where the light enters, for light drawn along the guides (default o1) |
+| `style` | string | dark, white, black, blueprint or terminal (default dark) |
+
+### `film_render`
+
+Render a film with pic4D in Blender, on this machine or a remote host; returns the render (a job). quality=preview (640x360, 2 s, quick: check the framing and the light first) or final (the film's size and length). Frames appear in the Films view as Blender writes them; follow with film_status, look with film_view. EEVEE takes about a second a frame at 1440x1080 on a GPU, much longer without one: state the time before long renders.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `camera` | string | override the camera move |
+| `fps` | number | override frames a second |
+| `host` | string | remote host (default: this machine) |
+| `name` | string, required | film name |
+| `quality` | string | preview or final (default final) |
+| `samples` | number | render samples (default 48, preview 16) |
+| `seconds` | number | override the length |
+| `size` | string | override the frame size |
+| `style` | string | override the film's style |
+| `wait_s` | number | wait up to this many seconds for the render to finish |
+
+### `film_status`
+
+Film renders: status (queued, staging, running, fetching, done, failed, cancelled), frames rendered of how many, the last lines of the render's output and its error. One render with `job`, else all.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `job` | string | render job id (default: all) |
+
+### `film_cancel`
+
+Cancel a film render (it ends Blender too).
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `job` | string, required | render job id |
+
+### `film_view`
+
+Look at a frame of a film's render as an image: the middle one by default (poster), or first, latest, or a frame number. The latest render with frames unless `run` names one.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `frame` | string | poster, first, latest or a frame number |
+| `name` | string, required | film name |
+| `run` | string | render id (default: the latest) |
+
+### `pdk_list`
+
+The open gdsfactory PDKs (process design kits) gamma knows: CORNERSTONE (cspdk.si220, si340, si500, sin200, sin300, ge_on_si), SiEPIC EBeam (ubcpdk), gdsfactory's generic kit (gdsfactory.gpdk), the quantum kit (qpdk) and open CMOS processes (sky130, gf180, ihp), whether each is installed in the project's Python environment, and the one the project uses ([layout] pdk).
+
+No parameters.
+
+### `pdk_cells`
+
+Cells of a PDK: name, what it is (first line of its documentation) and parameters with defaults; with `filter`, only cells whose name or documentation contains the word (mmi, ring, grating, heater...). Also the kit's layers and cross-sections. The first call for a kit loads it (seconds).
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `filter` | string | a word in the cell's name or documentation |
+| `pdk` | string | PDK module, e.g. cspdk.si220 (default: the project's) |
+
+### `pdk_cell`
+
+Build one cell of a PDK with these settings (else its defaults) and look at it: its ports (name, position, width, direction), size, layers, and a picture of it.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `cell` | string, required | cell name, from pdk_cells |
+| `pdk` | string | PDK module (default: the project's) |
+| `settings` | object | parameter values, e.g. {"width_mmi": 8} |
+
+### `pdk_show`
+
+Show a PDK, and a cell of it with settings, in the person's PDK view (it opens there): use it to point at what you picked or propose.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `cell` | string | cell to show |
+| `pdk` | string | PDK module (default: the project's) |
+| `settings` | object | parameter values to show it with |
+
+### `pdk_use`
+
+Use a PDK in the project: sets [layout] pdk in gamma.toml (netlists built with gamma_pic.build_netlist, and place_component, then take its cells) and, unless stack is false, writes its layer stack as stack.toml (replacing the project's; the checkpoint keeps the old one). Tell the person before replacing a stack they made.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `pdk` | string, required | PDK module, e.g. cspdk.si220 |
+| `stack` | boolean | write the kit's layer stack as stack.toml (default true) |
+
+### `pdk_install`
+
+Install one of the open PDK packages (cspdk, ubcpdk, qpdk, sky130, gf180, ihp-gdsfactory, or gdsfactory) into the project's Python environment with uv or pip. Ask the person first; it can take minutes.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `package` | string, required | package name |
 
 ### `circuit_list`
 

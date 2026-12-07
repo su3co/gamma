@@ -22,6 +22,7 @@ gamma-render.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+toml_edit.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
 axum.workspace = true
@@ -35,6 +36,7 @@ dirs.workspace = true
 time.workspace = true
 sha2.workspace = true
 hex.workspace = true
+crc32fast.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
