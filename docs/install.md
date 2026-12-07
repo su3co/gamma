@@ -1,8 +1,7 @@
 # Installing and updating gamma
 
-> Binary packages are not published yet: build gamma from source as the
-> [README](../README.md#build-from-source) describes. This page describes the
-> packages and updates as they will work once releases are signed and published.
+Download gamma from the [latest release](https://github.com/su3co/gamma/releases/latest),
+or build it from source as the [README](../README.md#build-from-source) describes.
 
 gamma has two parts in one package: the desktop app (window) and the `gamma`
 program (hub, CLI, MCP server, simulation worker). The app starts the hub
@@ -57,13 +56,7 @@ rollback). Needs WebKitGTK 4.1 (present on current desktop distributions).
 sudo apt install ./gamma_<version>_amd64.deb        # or arm64
 ```
 
-With the gamma apt repository configured, `apt upgrade` keeps it current:
-
-```bash
-curl -fsSL <repository>/gamma.gpg | sudo tee /usr/share/keyrings/gamma.gpg >/dev/null
-echo "deb [signed-by=/usr/share/keyrings/gamma.gpg] <repository>/apt stable main" | sudo tee /etc/apt/sources.list.d/gamma.list
-sudo apt update && sudo apt install gamma
-```
+Install a newer release the same way (there is no apt repository yet).
 
 ### Fedora, RHEL, openSUSE (dnf, zypper)
 
@@ -71,14 +64,9 @@ sudo apt update && sudo apt install gamma
 sudo dnf install ./gamma-<version>-1.x86_64.rpm      # or aarch64
 ```
 
-Repository: a `/etc/yum.repos.d/gamma.repo` with `baseurl=<repository>/rpm`,
-`gpgcheck=1` and `gpgkey=<repository>/gamma.gpg`.
-
 A package installed by apt or dnf does not replace itself: the app reports
-that the package manager handles updates.
-
-`<repository>` is the address the release is published at (not yet chosen;
-see [release.md](release.md)).
+that the package manager handles updates. For automatic updates use the
+AppImage.
 
 ## Windows (x86_64, Windows 10 and 11)
 

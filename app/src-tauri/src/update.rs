@@ -13,15 +13,26 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use tauri_plugin_updater::UpdaterExt;
 
-/// Base URL of the update feeds; `<base>/<channel>/latest.json`. Set at build
-/// time (`GAMMA_UPDATE_BASE`) or at run time (same variable) for test feeds.
+/// The update feeds of gamma's releases: one file per channel, kept with the
+/// releases on GitHub.
+const RELEASE_FEED: &str =
+    "https://github.com/su3co/gamma/releases/download/updates/{channel}.json";
+
+/// The address of a channel's update feed. `GAMMA_UPDATE_BASE` (at build time,
+/// or at run time for test feeds) replaces the releases' feed: an address with
+/// `{channel}` in it, or a folder served as `<base>/<channel>/latest.json`.
 pub fn feed_url(channel: &str) -> String {
     let base = std::env::var("GAMMA_UPDATE_BASE")
         .ok()
         .or_else(|| option_env!("GAMMA_UPDATE_BASE").map(|s| s.to_string()))
-        .unwrap_or_else(|| "https://updates.invalid/gamma".into());
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| RELEASE_FEED.into());
     let ch = if channel == "beta" { "beta" } else { "stable" };
-    format!("{}/{ch}/latest.json", base.trim_end_matches('/'))
+    if base.contains("{channel}") {
+        base.replace("{channel}", ch)
+    } else {
+        format!("{}/{ch}/latest.json", base.trim_end_matches('/'))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

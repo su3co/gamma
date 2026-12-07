@@ -4,10 +4,11 @@
 #   scripts/package.sh                 # app bundles for this OS (macOS: .app + .dmg; Linux: AppImage, .deb, .rpm)
 #   GAMMA_CUDA=1 scripts/package.sh    # Linux: the bundled gamma program with NVIDIA GPU support
 #
-# Environment (all optional; without them the build is unsigned and has no update feed):
-#   GAMMA_UPDATE_BASE                  feed base URL compiled into the app: <base>/<channel>/latest.json
-#   GAMMA_UPDATER_PUBKEY_FILE          minisign public key the app trusts for updates
-#   TAURI_SIGNING_PRIVATE_KEY[_PATH]   matching private key: signs the update archives (.app.tar.gz, .AppImage)
+# Environment (all optional; without them the build trusts the releases' update key and
+# feed, and its update archives are left for the release to sign):
+#   GAMMA_UPDATE_BASE                  another feed: an address with {channel}, or <base>/<channel>/latest.json
+#   GAMMA_UPDATER_PUBKEY_FILE          another minisign public key for updates (test feeds)
+#   TAURI_SIGNING_PRIVATE_KEY[_PATH]   the private key: signs the update archives (.app.tar.gz, .AppImage, -setup.exe)
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 #   APPLE_SIGNING_IDENTITY             "Developer ID Application: ..." to sign the macOS app
 #   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID   notarise (or APPLE_API_KEY/APPLE_API_ISSUER/APPLE_API_KEY_PATH)
@@ -44,8 +45,10 @@ if [ -n "${GAMMA_UPDATER_PUBKEY_FILE:-}" ]; then
   INSECURE=false
   case "${GAMMA_UPDATE_BASE:-}" in http://127.0.0.1*|http://localhost*) INSECURE=true; echo "   (test build: plain http allowed for a feed on this machine)";; esac
   CONFIG=$(printf '{"plugins":{"updater":{"pubkey":"%s","dangerousInsecureTransportProtocol":%s}}}' "$KEY" "$INSECURE")
-else
-  echo "   (no GAMMA_UPDATER_PUBKEY_FILE: the app will refuse every update)"
+elif [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+  # the releases' public key is in tauri.conf.json; without the private key the
+  # update archives are not signed here (the release signs them)
+  echo "   (no TAURI_SIGNING_PRIVATE_KEY: update archives unsigned)"
   CONFIG='{"bundle":{"createUpdaterArtifacts":false}}'
 fi
 case "$(uname -s)" in

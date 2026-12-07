@@ -1,42 +1,50 @@
 # Releasing gamma
 
-Releases are built by `.github/workflows/release.yml` from a tag `vX.Y.Z`
-(`vX.Y.Z-beta.N` goes to the beta channel). The workflow builds and signs
-every package, writes the update feed and a draft GitHub release; publishing
-it is a person's decision.
+A release is a tag `vX.Y.Z` (`vX.Y.Z-beta.N` for the beta channel) and a
+GitHub release with every package, the update archives and their signatures.
 
-## What the workflow needs (owner's decisions)
+## Where each part is made
 
-| Secret or variable | Purpose | Status |
+| Part | Made by | Signed with |
 |---|---|---|
-| `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD` | Developer ID Application certificate (.p12, base64) | to set |
-| `APPLE_SIGNING_IDENTITY` | e.g. `Developer ID Application: <company> (<team>)` | to set |
-| `APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID` | notarisation | to set |
-| `TAURI_SIGNING_PRIVATE_KEY` (+ `_PASSWORD`) | minisign key that signs update archives | to create |
-| `UPDATER_PUBLIC_KEY` | its public key, compiled into the app | to create |
-| `GAMMA_UPDATE_BASE` (variable) | where feeds are served: `<base>/<channel>/latest.json` | to choose |
-| `REPO_GPG_KEY_ID` + key | signs the apt and dnf repository metadata | to create |
+| Linux AppImage, `.deb`, `.rpm` (x86_64, aarch64), `gamma-linux-*-cuda` | `.github/workflows/release.yml` on the tag | update key (AppImage), added at release |
+| Windows NSIS installer (x86_64) | the same workflow | update key, added at release; the installer itself is not code-signed yet |
+| macOS app, `.dmg` and `.app.tar.gz` (Apple silicon) | the maintainer's Mac (`scripts/package.sh`) | Developer ID certificate, notarised and stapled; update key |
+| Update feeds `stable.json`, `beta.json` | the maintainer's Mac (`packaging/make-feed.py --asset-url`) | each entry carries its archive's signature |
 
-The macOS job fails closed when any signing secret is missing. Create the
-update key with `npx tauri signer generate -w gamma-updater.key` (keep it
-offline; losing it means existing installations can no longer update).
+The update key (minisign, made with `tauri signer generate`) never goes to
+GitHub: its public half is in `app/src-tauri/tauri.conf.json`, so every build
+trusts it, and the private half stays with the maintainer, offline and backed
+up. Losing it means installed copies can no longer update.
+
+The app reads `https://github.com/su3co/gamma/releases/download/updates/<channel>.json`:
+the assets of a release tagged `updates`, marked as a pre-release so that it
+is never the latest release. A stable release updates both feeds (people on
+beta get a newer stable too); a beta release only `beta.json`.
 
 ## Steps
 
-1. Update `CHANGELOG.md` (the section of the version becomes the release
-   notes and the feed's notes) and the version in `Cargo.toml`.
-2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
-3. Check the draft release: macOS dmg (stapled, Gatekeeper accepted), Linux
-   AppImage/deb/rpm for x86_64 and aarch64, headless `gamma-linux-*-cuda`,
-   `update-feed-<version>.tar.gz`, `linux-repos.tar.gz`.
-4. Publish: upload the feed folder to `GAMMA_UPDATE_BASE` and the
-   repositories to the package host, then publish the GitHub release.
+1. Update `CHANGELOG.md` (the version's section becomes the release notes
+   and the feed's notes) and the version in `Cargo.toml`.
+2. Tag and push: `git tag v0.1.1 && git push origin v0.1.1`. The workflow
+   builds Linux and Windows and opens a draft release with them.
+3. On the Mac: build, sign and notarise the macOS app from the tag
+   (`APPLE_SIGNING_IDENTITY`, `APPLE_API_KEY`, `APPLE_API_ISSUER`,
+   `APPLE_API_KEY_PATH`, `TAURI_SIGNING_PRIVATE_KEY_PATH` and its password
+   for `scripts/package.sh`); check `xcrun stapler validate` and `spctl`.
+4. Download the draft's AppImages and the Windows installer, sign each with
+   `tauri signer sign`, and upload the `.sig` files, the `.dmg`, the
+   `.app.tar.gz` and its `.sig` to the draft.
+5. Write the feeds with `packaging/make-feed.py --asset-url
+   https://github.com/su3co/gamma/releases/download/vX.Y.Z`, check that each
+   signature verifies against the public key, publish the release, then
+   upload the feeds to the `updates` release (replacing the old ones).
 
 ## Channels and rollback
 
-Each channel is a folder with its own `latest.json`. Promoting a beta to
-stable is copying its feed entry. To withdraw a bad release, put the previous
-version's `latest.json` back: installations that already updated can go back
+Each channel is one feed file. Promoting a beta to stable is copying its
+entry into `stable.json`. To withdraw a bad release, upload the previous
+version's feed again: installations that already updated can go back
 from Settings, and a version that does not start is rolled back
 automatically ([install.md](install.md)).
 

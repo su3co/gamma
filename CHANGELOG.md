@@ -5,6 +5,14 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
+The first release with installable packages: a signed and notarised app for
+macOS (Apple silicon), an AppImage, `.deb` and `.rpm` for Linux (x86_64 and
+aarch64) and an installer for Windows (x86_64; not yet code-signed, so
+Windows warns before it runs). The app updates itself from the update feed
+on GitHub; every update is checked against gamma's update key.
+
 - Phone and tablet browsers show one project pane at a time. The header
   selects the view, the bottom bar opens the object tree, inspector and
   chat, and the layout and 3-D viewers support touch pan and pinch zoom.

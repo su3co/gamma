@@ -2,7 +2,7 @@
 
 [![docs](https://img.shields.io/badge/docs-developer.su3labs.com-blue)](https://developer.su3labs.com/gamma)
 [![license: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/su3co/gamma/blob/main/LICENSE)
-[![version 0.1.0](https://img.shields.io/badge/version-0.1.0-orange)](https://github.com/su3co/gamma/blob/main/Cargo.toml)
+[![version 0.2.0](https://img.shields.io/badge/version-0.2.0-orange)](https://github.com/su3co/gamma/releases/latest)
 [![CI](https://github.com/su3co/gamma/actions/workflows/ci.yml/badge.svg)](https://github.com/su3co/gamma/actions/workflows/ci.yml)
 
 **An open-source workspace for designing, simulating and testing photonic
@@ -75,11 +75,14 @@ it, or open Chat to talk with the agent about the project.
 
 ## Status
 
-Early: version 0.1.0, not yet released as binaries. It builds and is tested
-on macOS (Apple silicon) and Linux (x86_64 and aarch64), and on Windows
-(x86_64): the workspace passes its tests there in CI, and the installer, the
-command line and the desktop app have been run on Windows 11 (simulations on
-the CPU; not yet on a Windows GPU). For now, build gamma from source.
+Early: version 0.2.0. Download it from the
+[latest release](https://github.com/su3co/gamma/releases/latest): macOS
+(Apple silicon, signed and notarised), Linux (AppImage, `.deb`, `.rpm`;
+x86_64 and aarch64) and Windows (x86_64; the installer is not code-signed
+yet, so Windows asks before running it). The app keeps itself up to date if
+you let it ([docs/install.md](docs/install.md)). It is tested on macOS,
+Linux and Windows in CI; simulations run on the CPU everywhere and on NVIDIA
+GPUs on Linux (not yet on a Windows GPU).
 
 ## Build from source
 
@@ -110,8 +113,8 @@ cargo test --release --workspace            # unit and end-to-end tests
 
 Installers for your platform: `scripts/package.sh` (macOS `.dmg`; Linux
 AppImage, `.deb`, `.rpm`) or `packaging/linux/build.sh` (Linux packages in a
-Docker container). Signed releases with automatic updates are planned:
-[docs/install.md](docs/install.md), [docs/release.md](docs/release.md).
+Docker container). How releases are made and signed:
+[docs/release.md](docs/release.md).
 
 ## Quick start
 

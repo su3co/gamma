@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "gamma",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.su3labs.gamma",
   "build": {
     "beforeDevCommand": "npm --prefix ../ui run dev",
@@ -111,9 +111,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACED_BY_SCRIPTS",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE4N0VFOEFDRTE5QkVEN0MKUldSODdadmhyT2grcVBNWnV6a2ZvQjIxM3NTL0x1bTcwMWRIM3djTHlLY0U3d1ZobDBaNUFVRmUK",
       "endpoints": [
-        "https://updates.invalid/gamma/{{target}}/{{arch}}/{{current_version}}"
+        "https://github.com/su3co/gamma/releases/download/updates/stable.json"
       ],
       "windows": {
         "installMode": "passive"
