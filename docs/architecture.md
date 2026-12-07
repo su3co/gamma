@@ -5,7 +5,7 @@ integrated circuits (PICs). It covers the working loop of the Lumerical
 interface (layout and object tree, materials and layer stack, mesh, sources
 and monitors, run, results, sweeps, scripting) on top of **lightsim** (GPU
 FDTD, and quantum light in circuits), with **atomsim** for the chip's
-structures and MEMS and **electronsim** for its electronics, and it is built
+structures and MEMS, **electronsim** for its electronics and **Quantum ESPRESSO and phonopy** for its materials, and it is built
 so that an AI agent can do everything a person can, in the same project,
 while the person watches and steers.
 
@@ -17,7 +17,7 @@ choice of GUI technology and what the first release leaves out.
 1. **A project is a folder of text files under git.** gdsfactory Python and
    YAML for layout, TOML for the layer stack and the project, lightsim JSON
    for simulations and circuits of quantum light, atomsim JSON and SPICE
-   netlists for studies. The GDS and results
+   netlists and DFT TOML for studies. The GDS and results
    are generated files. No binary project format, nothing a text editor or an
    agent cannot change. gamma never holds state that is not on disk.
 2. **One hub per machine owns everything that changes.** Event log, file
@@ -51,8 +51,8 @@ crates/
   gamma-quantum  circuits of quantum light: the document format, lightsim's
                  quantum engine through its program (`lightsim quantum`),
                  summaries of the results
-  gamma-studies  studies of atomsim (structures, MEMS) and electronsim
-                 (circuits) through their programs: what a file contains,
+  gamma-studies  atomsim (structures, MEMS), electronsim (circuits) and DFT
+                 (crystals and films) through external programs: what a file contains,
                  runs, summaries of the results
   gamma-render   headless rendering to PNG (layout, 3-D, set-up, fields, plots)
                  for agents, thumbnails and the CLI; no window needed
@@ -68,8 +68,9 @@ app/
                  conversation; served by the hub to browsers as well
 python/gamma_pic a small Python helper used by project scripts: write a layout
                  (GDS + ports JSON) and a simulation spec where gamma expects them
+python/gamma_dft ASE, Quantum ESPRESSO and phonopy runner and optical fitting
 skills/          skills shipped to agents (gamma, gdsfactory, lightsim,
-                 lightsim-quantum, atomsim, electronsim)
+                 lightsim-quantum, atomsim, electronsim, dft, pic4d)
 packaging/       update feeds, Linux package repositories, release scripts
 ```
 
@@ -132,7 +133,7 @@ stack.toml              layer stack and materials
 layout/                 gdsfactory sources (*.py, *.pic.yml)
 sims/                   simulation generators (*.py) or hand-written specs (*.json)
 circuits/               circuits of quantum light (*.json)
-studies/                atomsim studies (*.json), electronsim netlists (*.cir)
+studies/                atomsim studies (*.json), electronsim netlists (*.cir), DFT studies (*.toml)
 films/                  pic4D scene files (*.toml)
 build/                  generated: GDS, ports, specs (git-ignored)
 results/<sim>/<run>/    results.json (lightsim format), run.json (provenance)
@@ -321,8 +322,7 @@ expose them yet.
 
 ## 5b. Solvers and engines
 
-gamma knows three engines, and each kind of entry in `gamma.toml` names what
-runs it:
+Each entry in `gamma.toml` selects a solver or study engine.
 
 | Entry | Engine | How it runs |
 |---|---|---|
@@ -330,6 +330,7 @@ runs it:
 | `[[circuit]]` | lightsim's quantum engine | the `lightsim` program (`lightsim quantum run --stream`) |
 | `[[study]]` with `engine = "atomsim"` | atomsim: structures and MEMS | the `atomsim` program (`atomsim run FILE --out DIR`) |
 | `[[study]]` with `engine = "electronsim"` | electronsim: electronic circuits | the `electronsim` program (`electronsim FILE --json OUT`) |
+| `[[study]]` with `engine = "dft"` | Quantum ESPRESSO and phonopy | project Python runs `-m gamma_dft run FILE --out DIR` |
 
 The registry (`gamma_sim::solvers`) lists each solver, the entry it belongs
 to, whether this build can run it and which result kinds it produces; the hub
@@ -348,6 +349,35 @@ without the engine (`gamma-quantum`, `gamma-studies`: what the file
 contains), and runs them with it. Every engine's results are reduced to the
 same summary of plots, bar charts and tables, which the interface, the CLI
 and the agent tools all show; a run's own files stay in its folder.
+
+For DFT the hub searches `GAMMA_QE_BIN`, the project interpreter’s program
+folders, gamma’s folder and PATH for `pw.x`. It checks the project Python
+and fallback interpreters for the helper and its dependencies. The runner
+uses the same QE folder for `dos.x` and `epsilon.x`. Set `GAMMA_QE_PREFIX`
+to a JSON array of executable and arguments, such as `["mpirun","-np","4"]`.
+For a container, use a prefix such as
+`["podman","run","--rm","-i","-v","{run}:/work","-w","/work","IMAGE"]`
+with a QE image exposing the requested programs. The runner substitutes
+the absolute run folder for `{run}`, stages the UPFs there and passes the
+solver input on stdin. The launcher and image select the execution device.
+
+ASE reads the cell and writes QE inputs. The runner reads SCF energies
+and forces with ASE, electronic eigenvalues from QE XML, and dielectric
+components from epsilon.x. seekpath produces paths in the input basis,
+and phonopy uses displaced supercell forces to compute frequencies. Native
+inputs, outputs, restart data and `meta.json` stay in the run folder.
+`python -m gamma_dft fetch-sssp` installs the versioned PBE efficiency
+library under gamma’s data directory after checking the archive and
+individual UPFs against the published checksums. [SSSP archive](https://archive.materialscloud.org/records/rcyfm-68h65)
+
+`POST /api/p/{id}/studies/{name}/material` takes `material`, `min_nm`,
+`max_nm` and an optional `run`. The helper fits one or two passive Lorentz
+poles to the complex mean diagonal permittivity with SciPy. The hub adds or
+updates that material in the stack and records the source run, wavelength
+range, scissor shift and RMS error. The stack index supplies the reference
+index to layout tools. Setup and the worker spec use the fitted high-frequency
+permittivity and poles in rad/s for media with the matching name. A queued
+job retains the submitted spec including its material parameters.
 
 The engines meet through files, not shared code: S-parameters as Touchstone
 (lightsim writes them, electronsim reads them as blocks), a MEMS device as a
@@ -494,7 +524,7 @@ store them. SSH uses the person's own SSH configuration and keys.
 - A Windows installer (the workspace builds and its tests pass on Windows in CI; the installer and the updater there are configured but have not been run).
 - In-process engines for circuits and studies: gamma runs circuit documents
   through the lightsim program (`lightsim quantum run --stream`) and studies
-  through the atomsim and electronsim programs, which keeps gamma buildable
+  through atomsim, electronsim and the DFT helper, which keeps gamma buildable
   without those libraries; in-process APIs can replace them later.
 - Viewers for the fields of an atomsim study (displacement, stress,
   potential): a run keeps them as `.npy` arrays and a VTK file.

@@ -5,6 +5,12 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+- DFT studies run Quantum ESPRESSO and phonopy on crystals and slabs.
+  Studies displays electronic bands, gaps, DOS, optical constants, phonon
+  bands and Γ frequencies. The hub, CLI, MCP and Studies view can fit an
+  optical run to a dispersive material for lightsim. A silicon example
+  includes measured comparisons and a CPU FDTD run.
+
 - The conversation panel runs agents that speak the Agent Client Protocol
   (ACP) as well as Claude Code and Codex: omp, OpenCode, Gemini CLI, Goose
   and the ACP adapters of Claude Code and Codex, listed with whether each

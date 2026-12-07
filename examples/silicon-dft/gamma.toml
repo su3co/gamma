@@ -12,3 +12,9 @@ name = "film"
 engine = "dft"
 file = "studies/film.toml"
 description = "Silicon (001) in a periodic slab cell."
+
+[[simulation]]
+name = "film-pulse"
+spec = "sims/film-pulse.json"
+device = "cpu"
+description = "A plane wave at normal incidence on 220 nm of the stack material silicon."

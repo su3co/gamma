@@ -25,7 +25,7 @@ jobs:
       - name: System libraries for the desktop shell
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev quantum-espresso libayatana-appindicator3-dev librsvg2-dev libxdo-dev
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.99.1"
@@ -41,10 +41,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: A Python with gdsfactory, for the PDK tests
+      - name: Project Python for the PDK and DFT integration tests
         run: |
           python -m venv "$RUNNER_TEMP/pdk"
-          "$RUNNER_TEMP/pdk/bin/python" -m pip install -q gdsfactory ./python
+          "$RUNNER_TEMP/pdk/bin/python" -m pip install -q gdsfactory "./python[dft]"
+          python examples/silicon-dft/fetch_pseudo.py --dir "$RUNNER_TEMP/pseudo"
+          echo "GAMMA_TEST_DFT_PYTHON=$RUNNER_TEMP/pdk/bin/python" >> "$GITHUB_ENV"
+          echo "GAMMA_DFT_PSEUDO_DIR=$RUNNER_TEMP/pseudo" >> "$GITHUB_ENV"
+          echo "OMP_NUM_THREADS=1" >> "$GITHUB_ENV"
           echo "GAMMA_TEST_PDK_PYTHON=$RUNNER_TEMP/pdk/bin/python" >> "$GITHUB_ENV"
       - run: cargo fmt --all --check
       - run: cargo clippy --release --workspace --all-targets -- -D warnings
@@ -81,8 +85,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install ./python && python -c "import gamma_pic; print(gamma_pic.mesh_scale())"
-      - name: The PDK helper on gdsfactory's generic kit
+      - name: Quantum ESPRESSO and the silicon example pseudopotential
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y quantum-espresso
+          python examples/silicon-dft/fetch_pseudo.py --dir "$RUNNER_TEMP/pseudo"
+          echo "GAMMA_TEST_DFT_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
+          echo "GAMMA_DFT_PSEUDO_DIR=$RUNNER_TEMP/pseudo" >> "$GITHUB_ENV"
+          echo "OMP_NUM_THREADS=1" >> "$GITHUB_ENV"
+      - run: python -m pip install "./python[dft]" && python -c "import gamma_pic; print(gamma_pic.mesh_scale())"
+      - name: Python helpers on the generic kit and silicon
         run: python -m pip install gdsfactory pytest && python -m pytest -q python/tests
       - run: python -m py_compile examples/*/layout/*.py examples/*/sims/*.py examples/*/studies/*.py crates/gamma-hub/src/templates/*.py packaging/make-feed.py
 
