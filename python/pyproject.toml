@@ -8,10 +8,11 @@ dependencies = []
 
 [project.optional-dependencies]
 gdsfactory = ["gdsfactory>=9"]
+dft = ["ase>=3.23", "phonopy>=2.35", "seekpath>=2", "spglib>=2", "numpy", "scipy", "platformdirs", "tomli; python_version < '3.11'"]
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["gamma_pic"]
+packages = ["gamma_pic", "gamma_dft"]

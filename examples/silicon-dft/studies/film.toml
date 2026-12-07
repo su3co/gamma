@@ -1,0 +1,17 @@
+calculations = ["scf", "bands"]
+
+[structure]
+prototype = "diamond"
+element = "Si"
+a_angstrom = 5.43
+layers = 1
+miller = [0, 0, 1]
+vacuum_angstrom = 12
+
+[settings]
+pseudo_dir = "../pseudo"
+pseudos = { Si = "Si.pbe-mt_fhi.UPF" }
+ecutwfc_ry = 30
+k_grid = [4, 4, 1]
+smearing = "gaussian"
+degauss_ry = 0.01

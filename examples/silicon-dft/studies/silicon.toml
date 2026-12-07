@@ -1,0 +1,15 @@
+calculations = ["scf", "bands", "dos", "optics", "phonons"]
+
+[structure]
+prototype = "diamond"
+element = "Si"
+a_angstrom = 5.43
+
+[settings]
+functional = "PBE"
+pseudo_dir = "../pseudo"
+pseudos = { Si = "Si.pbe-mt_fhi.UPF" }
+ecutwfc_ry = 30
+k_grid = [6, 6, 6]
+nbnd = 16
+supercell = [2, 2, 2]
