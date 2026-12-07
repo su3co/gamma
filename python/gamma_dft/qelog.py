@@ -9,7 +9,7 @@ from math import isfinite
 
 
 def run_logged(command, inp, log, env, max_log_mb):
-    if not isfinite(max_log_mb) or max_log_mb <= 0:
+    if type(max_log_mb) not in (float, int) or not isfinite(max_log_mb) or max_log_mb <= 0:
         raise ValueError("max_log_mb must be finite and positive")
     limit = int(max_log_mb * 1024**2)
     overflow = False
@@ -43,6 +43,7 @@ def run_logged(command, inp, log, env, max_log_mb):
     # Also bound individual lines: a broken launcher can omit all newlines.
     errors, tail = [], deque(maxlen=3)
     done = unconverged = detail = False
+    problem = re.compile(r"error|fail|cannot|unable|fatal|not achieved|overflow|signal|abort", re.I)
     with log.open("rb") as stream:
         while raw := stream.readline(4096):
             line = raw.decode(errors="replace").strip()
@@ -53,7 +54,7 @@ def run_logged(command, inp, log, env, max_log_mb):
             tail.append(line[:240])
             done |= "JOB DONE." in line
             unconverged |= "convergence NOT achieved" in line
-            if len(errors) < 5 and (detail or re.search(r"error|fail|cannot|unable|fatal|not achieved", line, re.I)):
+            if len(errors) < 5 and (detail or problem.search(line)):
                 message = line[:240]
                 if message not in errors:
                     errors.append(message)
