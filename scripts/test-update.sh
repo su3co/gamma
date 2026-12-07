@@ -53,7 +53,8 @@ case "$(uname -s)" in
     build 0.9.0
     T=${CARGO_TARGET_DIR:-target}
     cp "$T"/release/bundle/nsis/gamma_0.9.0_x64-setup.exe "$WORK/"
-    "$WORK"/gamma_0.9.0_x64-setup.exe /S
+    timeout 300 "$WORK"/gamma_0.9.0_x64-setup.exe /S \
+      || { echo "FAILED: installing 0.9.0 (exit $?); running now:"; tasklist; exit 1; }
     APP="$(cygpath -u "$LOCALAPPDATA")/gamma/gamma-app.exe"
     [ -x "$APP" ] || { echo "FAILED: the installer did not install $APP"; exit 1; }
     build 0.9.1
@@ -88,6 +89,7 @@ installed() { # version
     fi
     sleep 1
   done
+  tasklist
   fail "the installer of $1 did not finish"
 }
 

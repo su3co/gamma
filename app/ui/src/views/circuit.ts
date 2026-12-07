@@ -76,7 +76,8 @@ export function renderSummary(box: HTMLElement, s: any) {
   const numeric = (x: string) => x !== "" && isFinite(Number(x));
   for (const t of s.tables ?? []) {
     grid.append(el("div", { class: "figure", style: { height: "auto", padding: "30px 14px 12px" } }, el("div", { class: "cap" }, t.title),
-      el("table", { class: "data" }, ...t.rows.map((r: string[]) => el("tr", {}, ...r.map((x) => el("td", { class: numeric(x) ? "num" : "mono small" }, x)))))));
+      // a wide matrix (capacitances of many conductors) scrolls sideways; its numbers do not break
+      el("div", { class: "table-scroll" }, el("table", { class: "data" }, ...t.rows.map((r: string[]) => el("tr", {}, ...r.map((x) => el("td", { class: numeric(x) ? "num" : "mono small" }, x))))))));
   }
   box.replaceChildren(grid);
 }

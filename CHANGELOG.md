@@ -40,6 +40,8 @@ section is copied into the update feed and the release notes.
   1280 px wide (with Windows' fonts and controls the agent panel ran past
   the edge). The folder field of the start page shows a Windows path on
   Windows.
+- The numbers of a study's result tables stay on one line; a wide matrix
+  (the capacitances of many conductors) scrolls sideways.
 - Built with lightsim 0.1.3 (67c5507c): bodies that share a face in a cell
   (a ridge on a slab) leave no seam in the permittivity of the FDTD grid,
   which made the mode index of such a rib up to 0.02 low.

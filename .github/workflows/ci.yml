@@ -127,8 +127,23 @@ jobs:
           path: target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 7
+      # gamma's installer installs Microsoft's WebView2 runtime where it is missing (Windows 10 and
+      # 11 have it; Windows Server may not), downloading the bootstrapper and waiting for it: put it
+      # in place first, so the test below measures gamma's installer
+      - name: WebView2 runtime
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $pv = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
+          if ($pv) { "WebView2 $pv is installed"; exit 0 }
+          "WebView2 is not installed: installing it"
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile "$env:RUNNER_TEMP\wv2.exe"
+          $p = Start-Process "$env:RUNNER_TEMP\wv2.exe" -ArgumentList '/silent','/install' -Wait -PassThru
+          "bootstrapper exit $($p.ExitCode); WebView2 now: $((Get-ItemProperty $key -ErrorAction SilentlyContinue).pv)"
       - name: Update, rollback and refused signature (installer, local test feed, throwaway key)
         shell: bash
+        timeout-minutes: 30
         run: |
           T=$(cygpath -m "$RUNNER_TEMP"); mkdir -p "$T/key"
           app/ui/node_modules/.bin/tauri signer generate --ci -p "" -w "$T/key/test-updater.key"
