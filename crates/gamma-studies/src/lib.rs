@@ -39,7 +39,9 @@ impl Kind {
             "atomsim" => Ok(Kind::Atomsim),
             "electronsim" => Ok(Kind::Electronsim),
             "dft" => Ok(Kind::Dft),
-            other => bail!("unknown engine {other:?}: a study is run by atomsim, electronsim or dft"),
+            other => {
+                bail!("unknown engine {other:?}: a study is run by atomsim, electronsim or dft")
+            }
         }
     }
     pub fn name(self) -> &'static str {
@@ -76,10 +78,16 @@ impl Engine {
     /// environment, where `pip install` puts it, then gamma's own folder);
     /// else the one on PATH.
     pub fn find(kind: Kind, folders: &[PathBuf]) -> Option<Engine> {
-        if kind == Kind::Dft { return dft::discover(folders, None); }
+        if kind == Kind::Dft {
+            return dft::discover(folders, None);
+        }
         if let Ok(p) = std::env::var(kind.env()) {
             let p = PathBuf::from(p);
-            return p.is_file().then_some(Engine { kind, program: p, python: None });
+            return p.is_file().then_some(Engine {
+                kind,
+                program: p,
+                python: None,
+            });
         }
         let path = std::env::var_os("PATH");
         Self::find_in(
@@ -100,12 +108,18 @@ impl Engine {
         folders
             .map(|d| d.join(&name))
             .find(|f| f.is_file())
-            .map(|program| Engine { kind, program, python: None })
+            .map(|program| Engine {
+                kind,
+                program,
+                python: None,
+            })
     }
 
     /// The version the program reports (`atomsim 0.1.0` gives `0.1.0`).
     pub fn version(&self) -> Option<String> {
-        if self.kind == Kind::Dft { return None; }
+        if self.kind == Kind::Dft {
+            return None;
+        }
         let out = gamma_core::process::command(&self.program)
             .arg("--version")
             .output()
@@ -129,12 +143,12 @@ impl Engine {
         let mut cmd = gamma_core::process::command(&self.program);
         match self.kind {
             Kind::Dft => {
-                if device.is_some_and(|d| !matches!(d,"cpu"|"auto"|"configured")) {
+                if device.is_some_and(|d| !matches!(d, "cpu" | "auto" | "configured")) {
                     bail!("select the DFT execution backend with GAMMA_QE_PREFIX");
                 }
                 cmd = dft::helper(self.python.as_deref().context("DFT Python missing")?);
                 if let Some(bin) = self.program.parent().filter(|p| !p.as_os_str().is_empty()) {
-                    cmd.env("GAMMA_QE_BIN",bin);
+                    cmd.env("GAMMA_QE_BIN", bin);
                 }
                 cmd.arg("run").arg(file).arg("--out").arg(dir);
             }

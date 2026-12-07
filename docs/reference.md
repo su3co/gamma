@@ -204,7 +204,7 @@ gamma engines
 
 ### `gamma study`
 
-Studies of other engines (atomsim: structures and MEMS; electronsim: circuits): list them, show one, run it
+List, inspect and run studies of structures, electronic circuits and crystal materials
 
 ```text
 gamma study [<NAME>] [OPTIONS]
@@ -216,6 +216,10 @@ gamma study [<NAME>] [OPTIONS]
 | `--run` | Run the study and print a summary of its results |
 | `--device <DEVICE>` | Device of an atomsim run (cpu, cuda:0, vulkan:0, metal:0, auto); default: the study's own |
 | `--results` | Print the summary of the latest run instead of what the study contains |
+| `--material <MATERIAL>` | Fit the dielectric response and write this material to the project stack |
+| `--min-nm <MIN_NM>` | Shortest wavelength in the material fit (nm) |
+| `--max-nm <MAX_NM>` | Longest wavelength in the material fit (nm) |
+| `--run-id <RUN_ID>` | Finished DFT run to fit (default is the latest) |
 | `--field <FIELD>` | Cut a field of the latest atomsim run (u, modes, temperature, ...): its range on one plane |
 | `--cut <KEY=VALUE>` | With --field: key=value among index (a mode, from 0), part (magnitude, x, y, z, re, im), normal (x, y, z), position (node or element along the normal), run |
 
@@ -411,7 +415,7 @@ gamma stop
 
 ## MCP tools
 
-`gamma mcp` serves 49 tools to an agent over standard input and output (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it makes them. Lengths are in µm unless a description says otherwise.
+`gamma mcp` serves 50 tools to an agent over standard input and output (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it makes them. Lengths are in µm unless a description says otherwise.
 
 ### `project_info`
 
@@ -678,7 +682,7 @@ No parameters.
 
 ### `study_view`
 
-What one study contains, without running it. atomsim: study type and settings, grid, bodies and materials, terminals. electronsim: title, element counts, subcircuits, models, parameters, included files and analyses.
+What one study contains, without running it. atomsim: study type and settings, grid, bodies and materials, terminals. electronsim: title, element counts, subcircuits, models, parameters, included files and analyses. DFT: structure, calculations and settings.
 
 | Parameter | Type | Meaning |
 |---|---|---|
@@ -701,6 +705,18 @@ Results of a study's run (the latest by default), summarised as tables and plots
 |---|---|---|
 | `name` | string, required | study name |
 | `run` | string | run id (default: the latest) |
+
+### `study_material`
+
+Fit a passive Lorentz medium to the mean diagonal dielectric response of a DFT run. Write the named material in the project stack and return the fit error. Existing materials with that name are updated. Include the stack wavelength in the interval.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `material` | string, required | stack material name |
+| `max_nm` | number, required | longest fit wavelength in nm |
+| `min_nm` | number, required | shortest fit wavelength in nm |
+| `name` | string, required | DFT study |
+| `run` | string | finished run id, defaults to the latest |
 
 ### `study_field`
 

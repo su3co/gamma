@@ -142,8 +142,10 @@ impl ProjectState {
             return Ok(s.clone());
         }
         let text = self.sim_text(name, preview)?;
-        let sim = Simulation::from_json(&text).with_context(|| format!("reading simulation {name}"))?;
-        sim.validate().with_context(|| format!("validating simulation {name}"))?;
+        let sim =
+            Simulation::from_json(&text).with_context(|| format!("reading simulation {name}"))?;
+        sim.validate()
+            .with_context(|| format!("validating simulation {name}"))?;
         let sim = Arc::new(sim);
         self.cache
             .lock()
@@ -182,7 +184,11 @@ impl ProjectState {
         if preview {
             let built = p.path(&preview_spec_rel(&cfg.spec));
             let modified = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
-            if built.is_file() && modified(&built) >= modified(&path).and_then(|t| t.checked_sub(std::time::Duration::from_secs(600))) {
+            if built.is_file()
+                && modified(&built)
+                    >= modified(&path)
+                        .and_then(|t| t.checked_sub(std::time::Duration::from_secs(600)))
+            {
                 file = built;
             } else {
                 coarsen = true;
@@ -190,30 +196,59 @@ impl ProjectState {
         }
         let text = std::fs::read_to_string(&file)?;
         let stack = self.stack();
-        let fitted = stack.as_ref().is_some_and(|s| s.materials.iter().any(|m| m.dispersion.is_some()));
-        if !fitted && !coarsen { return Ok(text); }
+        let fitted = stack
+            .as_ref()
+            .is_some_and(|s| s.materials.iter().any(|m| m.dispersion.is_some()));
+        if !fitted && !coarsen {
+            return Ok(text);
+        }
         let mut spec: Value = serde_json::from_str(&text)?;
         if let Some(stack) = stack {
             for material in &stack.materials {
-                let Some(d) = &material.dispersion else { continue };
+                let Some(d) = &material.dispersion else {
+                    continue;
+                };
                 let same = |n: &str| n.eq_ignore_ascii_case(&material.name);
-                let used = spec["background"].as_str().filter(|n| same(n))
-                    .or_else(|| spec["structures"].as_array()?.iter().find_map(|s| s["medium"].as_str().filter(|n| same(n))))
+                let used = spec["background"]
+                    .as_str()
+                    .filter(|n| same(n))
+                    .or_else(|| {
+                        spec["structures"]
+                            .as_array()?
+                            .iter()
+                            .find_map(|s| s["medium"].as_str().filter(|n| same(n)))
+                    })
                     .map(str::to_owned);
-                if spec.get("media").is_none() { spec["media"] = json!([]); }
-                let media = spec["media"].as_array_mut().context("simulation media must be an array")?;
-                let medium = |name: &str| json!({"name":name, "eps":vec![d.eps_inf; 3], "poles":d.poles});
-                if let Some(m) = media.iter_mut().find(|m| m["name"].as_str().is_some_and(same)) {
+                if spec.get("media").is_none() {
+                    spec["media"] = json!([]);
+                }
+                let media = spec["media"]
+                    .as_array_mut()
+                    .context("simulation media must be an array")?;
+                let medium =
+                    |name: &str| json!({"name":name, "eps":vec![d.eps_inf; 3], "poles":d.poles});
+                if let Some(m) = media
+                    .iter_mut()
+                    .find(|m| m["name"].as_str().is_some_and(same))
+                {
                     *m = medium(m["name"].as_str().unwrap());
-                } else if let Some(n) = used { media.push(medium(&n)); }
+                } else if let Some(n) = used {
+                    media.push(medium(&n));
+                }
             }
         }
         if coarsen {
             let sim = Simulation::from_json(&serde_json::to_string(&spec)?)?;
             if has_mode_profiles(&sim) {
-                bail!("simulation {name} solves port modes on its grid, so its preview must be built by its script with a coarser mesh: add [simulation.preview] to gamma.toml and build (the script reads gamma_pic.mesh_scale())");
+                bail!(
+                    "simulation {name} solves port modes on its grid, so its preview must be built by its script with a coarser mesh: add [simulation.preview] to gamma.toml and build (the script reads gamma_pic.mesh_scale())"
+                );
             }
-            let (mesh, time) = cfg.preview.as_ref().map(|p|(p.mesh_scale,p.run_time_scale)).unwrap_or((2.,1.));
+            let (mesh, time) = cfg
+                .preview
+                .as_ref()
+                .map(|p| (p.mesh_scale, p.run_time_scale))
+                .unwrap_or((2., 1.));
             let scaled = gamma_sim::setup::preview(&sim, mesh, time);
             spec["mesh"] = json!(scaled.mesh);
             spec["run_time"] = json!(scaled.run_time);

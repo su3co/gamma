@@ -9,8 +9,8 @@
 
 pub mod agent;
 pub mod api;
-mod dft;
 pub mod config;
+mod dft;
 pub mod discovery;
 pub mod events;
 pub mod films;

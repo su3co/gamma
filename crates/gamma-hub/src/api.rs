@@ -1563,18 +1563,18 @@ async fn study_run(
         let summary = gamma_studies::summarize(kind, &result, Some(&dir));
         let info = json!({"id": r2, "study": n2, "engine": kind.name(), "engine_version": result.get("qe_version").cloned().unwrap_or_else(||json!(engine.version())), "status": "done", "device": result["device"].as_str().map(|d| d.to_string()).or(d2), "finished": crate::events::now(), "seconds": t0.elapsed().as_secs_f64()});
         gamma_core::fsutil::atomic_write(&dir.join("run.json"), serde_json::to_string_pretty(&info)?.as_bytes())?;
-        Ok((summary, info, gamma_studies::fields(&dir)))
+        Ok((summary, info, gamma_studies::fields(&dir), result["optics"].is_object()))
     })
     .await;
     match res {
-        Ok((summary, info, fields)) => {
+        Ok((summary, info, fields, optics)) => {
             ps.log.push(
                 &a,
                 "study.done",
                 json!({"study": name, "run": run, "status": "done", "seconds": info["seconds"]}),
             );
             Ok(Json(
-                json!({"run": run, "info": info, "summary": summary, "fields": fields}),
+                json!({"run": run, "info": info, "summary": summary, "fields": fields, "optics":optics}),
             ))
         }
         Err(e) => {
@@ -1589,25 +1589,47 @@ async fn study_run(
 }
 
 async fn study_material(
-    State(hub): State<Hub>, Path((id, name)): Path<(String,String)>, headers: HeaderMap,
+    State(hub): State<Hub>,
+    Path((id, name)): Path<(String, String)>,
+    headers: HeaderMap,
     Json(req): Json<crate::dft::MaterialRequest>,
 ) -> R<Json<Value>> {
-    let ps = proj(&hub,&id)?;
+    let ps = proj(&hub, &id)?;
     let _guard = ps.build_lock.lock().await;
     let p = ps.snapshot();
-    if p.study(&name)?.engine != "dft" {return Err(bad("a material needs a DFT optical study"));}
-    let runs = study_runs(&p.root,&name);
-    let run = req.run.clone().or_else(||runs.last().cloned()).filter(|r|runs.contains(r))
-        .ok_or_else(||bad("no matching finished run for this study"))?;
-    let meta = p.root.join("results/studies").join(&name).join(&run).join("meta.json");
-    let stack = p.manifest.layout.as_ref().map(|l|p.path(&l.stack)).unwrap_or_else(||p.path("stack.toml"));
-    let folders = engine_folders(&hub,Some(&p));
+    if p.study(&name)?.engine != "dft" {
+        return Err(bad("a material needs a DFT optical study"));
+    }
+    let runs = study_runs(&p.root, &name);
+    let run = req
+        .run
+        .clone()
+        .or_else(|| runs.last().cloned())
+        .filter(|r| runs.contains(r))
+        .ok_or_else(|| bad("no matching finished run for this study"))?;
+    let meta = p
+        .root
+        .join("results/studies")
+        .join(&name)
+        .join(&run)
+        .join("meta.json");
+    let stack = p
+        .manifest
+        .layout
+        .as_ref()
+        .map(|l| p.path(&l.stack))
+        .unwrap_or_else(|| p.path("stack.toml"));
+    let folders = engine_folders(&hub, Some(&p));
     let result = blocking(move || {
-        let py = gamma_studies::dft::python(&folders,Some(&p.python())).ok_or_else(||anyhow::anyhow!("install gamma-pic[dft] in the project's Python environment"))?;
-        crate::dft::install(&stack,&meta,&py,&name,&run,&req)
-    }).await?;
+        let py = gamma_studies::dft::python(&folders, Some(&p.python())).ok_or_else(|| {
+            anyhow::anyhow!("install gamma-pic[dft] in the project's Python environment")
+        })?;
+        crate::dft::install(&stack, &meta, &py, &name, &run, &req)
+    })
+    .await?;
     ps.invalidate_stack();
-    ps.log.push(&actor(&headers),"stack.changed",result.clone());
+    ps.log
+        .push(&actor(&headers), "stack.changed", result.clone());
     Ok(Json(result))
 }
 
@@ -1666,6 +1688,7 @@ async fn study_results(
         "info": read("run.json").unwrap_or(Value::Null),
         "summary": gamma_studies::summarize(kind, &result, Some(&dir)),
         "fields": gamma_studies::fields(&dir),
+        "optics":result["optics"].is_object(),
         "files": files,
     })))
 }

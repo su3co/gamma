@@ -226,7 +226,7 @@ fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "study_view",
-            description: "What one study contains, without running it. atomsim: study type and settings, grid, bodies and materials, terminals. electronsim: title, element counts, subcircuits, models, parameters, included files and analyses.",
+            description: "What one study contains, without running it. atomsim: study type and settings, grid, bodies and materials, terminals. electronsim: title, element counts, subcircuits, models, parameters, included files and analyses. DFT: structure, calculations and settings.",
             schema: obj(json!({"name": s("study name")}), &["name"]),
         },
         Tool {
@@ -243,6 +243,14 @@ fn tools() -> Vec<Tool> {
             schema: obj(
                 json!({"name": s("study name"), "run": s("run id (default: the latest)")}),
                 &["name"],
+            ),
+        },
+        Tool {
+            name: "study_material",
+            description: "Fit a passive Lorentz medium to the mean diagonal dielectric response of a DFT run. Write the named material in the project stack and return the fit error. Existing materials with that name are updated. Include the stack wavelength in the interval.",
+            schema: obj(
+                json!({"name":s("DFT study"),"material":s("stack material name"),"min_nm":n("shortest fit wavelength in nm"),"max_nm":n("longest fit wavelength in nm"),"run":s("finished run id, defaults to the latest")}),
+                &["name", "material", "min_nm", "max_nm"],
             ),
         },
         Tool {
@@ -590,6 +598,7 @@ impl Server {
             "study_view" => jtext(&c.get(&self.p(&format!("/studies/{}", enc(args["name"].as_str().context("name required")?))))?),
             "study_run" => jtext(&c.post(&self.p(&format!("/studies/{}/run", enc(args["name"].as_str().context("name required")?))), match args["device"].as_str() { Some(d) => json!({"device": d}), None => json!({}) })?),
             "study_results" => jtext(&c.get(&self.p(&format!("/studies/{}/results?{}", enc(args["name"].as_str().context("name required")?), q(args, &["run"]))))?),
+            "study_material" => jtext(&c.post(&self.p(&format!("/studies/{}/material", enc(args["name"].as_str().context("name required")?))), args.clone())?),
             "study_field" => {
                 let mut v = c.get(&self.p(&format!("/studies/{}/field?{}", enc(args["name"].as_str().context("name required")?), q(args, &["field", "index", "part", "normal", "position", "run"]))))?;
                 if args["values"] != true {

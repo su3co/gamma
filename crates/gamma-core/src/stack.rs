@@ -73,7 +73,11 @@ pub struct Dispersion {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LorentzPole {
-    Lorentz { delta_eps: f64, omega0: f64, gamma: f64 },
+    Lorentz {
+        delta_eps: f64,
+        omega0: f64,
+        gamma: f64,
+    },
 }
 
 impl StackLayer {

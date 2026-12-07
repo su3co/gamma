@@ -67,3 +67,7 @@ person can click them.
 
 Layout and stack in µm; lightsim specs in SI (m, s, Hz). S-parameter names
 follow gdsfactory: `o2@0,o1@0` is the transmission from o1 to o2.
+
+For crystal bands, optical constants and phonons, use the **dft** skill.
+`study_material` fits a DFT optical run over a wavelength interval and places
+the resulting medium in the project stack for lightsim.

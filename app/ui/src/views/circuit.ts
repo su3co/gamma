@@ -65,7 +65,7 @@ export function renderSummary(box: HTMLElement, s: any) {
   for (const p of s.plots ?? []) {
     const c = el("canvas");
     grid.append(el("div", { class: "figure" }, el("div", { class: "cap" }, p.title), c));
-    new Plot(c).set({ x: p.x.map((v: number) => (p.xlabel === "delay" ? v * 1e12 : v)), series: p.series, xlabel: p.xlabel === "delay" ? "delay (ps)" : p.xlabel, ylabel: "" });
+    new Plot(c).set({ x: p.x.map((v: number) => (p.xlabel === "delay" ? v * 1e12 : v)), series: p.series, xticks: p.xticks, breaks: p.breaks, logX: p.log_x, xlabel: p.xlabel === "delay" ? "delay (ps)" : p.xlabel, ylabel: "" });
   }
   for (const b of s.bars ?? []) {
     const c = el("canvas");
