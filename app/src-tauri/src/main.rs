@@ -69,6 +69,7 @@ fn hub_address(state: tauri::State<Shell>) -> Result<Value, String> {
     if g.is_none()
         && let Some(i) = gamma_hub::read_hub_info()
         && i.version != gamma_core::VERSION
+        && !i.service
         && gamma_hub::discovery::status(&i).is_some_and(|s| {
             s["jobs_active"].as_u64() == Some(0) && s["agent_sessions"].as_u64() == Some(0)
         })

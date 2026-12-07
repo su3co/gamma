@@ -5,6 +5,14 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+- The hub can serve gamma to your other devices behind your own reverse
+  proxy and login: `gamma hub --public-host NAME` answers that host name
+  (and refuses requests from other sites' pages), `--token-file` keeps the
+  token across restarts for the proxy to add, and `--service` runs it under
+  a service manager (it waits for a hub the app started, and ends after an
+  update once nothing runs, for the new version to start). The interface
+  works without a token when the proxy adds it, and the app uses a service
+  hub instead of replacing it.
 - Projects travel as one file, `.gm`: its files, the GDS and specs gamma
   generated, its history (every checkpoint) and, on request, the full
   results of its runs, with a table of contents of sizes and checksums.

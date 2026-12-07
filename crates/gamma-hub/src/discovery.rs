@@ -12,6 +12,10 @@ pub struct HubInfo {
     pub pid: u32,
     pub token: String,
     pub version: String,
+    /// A hub run as a service (served to other devices through a proxy): the
+    /// desktop app uses it as it is and never replaces it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub service: bool,
 }
 
 impl HubInfo {

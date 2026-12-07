@@ -21,6 +21,10 @@ export async function findHub(): Promise<HubAddress> {
     const { invoke } = await import("@tauri-apps/api/core");
     return await invoke<HubAddress>("hub_address");
   }
+  // served through a reverse proxy that adds the token after its own login: the hub
+  // answers this page's own origin without one
+  const r = await fetch(`${location.origin}/api/hub`).catch(() => null);
+  if (r?.ok) return { url: location.origin, token: "" };
   throw new Error("No hub address: open gamma from the desktop app, or use the address `gamma open` prints.");
 }
 
@@ -29,7 +33,7 @@ export class HubError extends Error {}
 export class Hub {
   constructor(public addr: HubAddress) {}
   private h(extra: Record<string, string> = {}) {
-    return { Authorization: `Bearer ${this.addr.token}`, "x-gamma-actor": "person", ...extra };
+    return { ...(this.addr.token ? { Authorization: `Bearer ${this.addr.token}` } : {}), "x-gamma-actor": "person", ...extra };
   }
   private async check(r: Response) {
     if (r.ok) return r;
@@ -56,6 +60,7 @@ export class Hub {
     return (await this.check(await fetch(this.addr.url + path, { method: "DELETE", headers: this.h() }))).json();
   }
   imageUrl(path: string) {
+    if (!this.addr.token) return `${this.addr.url}${path}`;
     return `${this.addr.url}${path}${path.includes("?") ? "&" : "?"}token=${this.addr.token}`;
   }
   /** Subscribe to a project's events; reconnects and resumes after the last sequence number. */
@@ -66,8 +71,8 @@ export class Hub {
     let delay = 500;
     const open = () => {
       const base = this.addr.url.replace(/^http/, "ws");
-      const after = last >= 0 ? `&after=${last}` : "";
-      ws = new WebSocket(`${base}/api/p/${project}/ws?token=${this.addr.token}${after}`);
+      const q = [this.addr.token ? `token=${this.addr.token}` : "", last >= 0 ? `after=${last}` : ""].filter(Boolean).join("&");
+      ws = new WebSocket(`${base}/api/p/${project}/ws${q ? `?${q}` : ""}`);
       ws.onopen = () => { delay = 500; onState(true); };
       ws.onmessage = (m) => {
         const e = JSON.parse(m.data) as HubEvent;

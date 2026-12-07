@@ -1672,3 +1672,86 @@ fn project_files() {
         .unwrap();
     assert!(!r.status().is_success());
 }
+
+/// A hub served to other devices through a reverse proxy: it answers its public
+/// host name besides loopback, keeps the token of its token file across restarts,
+/// and refuses requests that another site's page makes through the browser.
+#[cfg(unix)]
+#[test]
+#[allow(clippy::zombie_processes)] // each hub is killed and waited for below
+fn hub_behind_a_proxy() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let tf = d.path().join("secret/token");
+    let start = || {
+        let mut cmd = Command::new(GAMMA);
+        cmd.args([
+            "hub",
+            "--port",
+            "0",
+            "--public-host",
+            "gamma.example.org",
+            "--token-file",
+        ])
+        .arg(&tf)
+        .env("GAMMA_RUNTIME_DIR", d.path().join("rt"))
+        .env("GAMMA_DATA_DIR", d.path().join("data"))
+        .env("GAMMA_CONFIG_DIR", d.path().join("cfg"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+        let mut child = cmd.spawn().unwrap();
+        let t0 = Instant::now();
+        loop {
+            if let Ok(t) = std::fs::read_to_string(d.path().join("rt/hub.json")) {
+                let v: Value = serde_json::from_str(&t).unwrap();
+                return (child, v);
+            }
+            if t0.elapsed() > Duration::from_secs(10) {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("the hub did not start");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let (mut child, info) = start();
+    let token = std::fs::read_to_string(&tf).unwrap();
+    assert_eq!(info["token"], token.trim());
+    assert_eq!(
+        std::fs::metadata(&tf).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let url = format!("http://127.0.0.1:{}/api/hub", info["port"]);
+    let get = |host: &str, auth: bool, origin: Option<&str>| {
+        let mut r = reqwest::blocking::Client::new()
+            .get(&url)
+            .header("Host", host);
+        if auth {
+            r = r.bearer_auth(token.trim());
+        }
+        if let Some(o) = origin {
+            r = r.header("Origin", o);
+        }
+        r.send().unwrap().status().as_u16()
+    };
+    assert_eq!(get("gamma.example.org", true, None), 200);
+    assert_eq!(
+        get("gamma.example.org", true, Some("https://gamma.example.org")),
+        200
+    );
+    assert_eq!(
+        get("gamma.example.org", true, Some("https://evil.example.com")),
+        403
+    );
+    assert_eq!(get("gamma.example.org", false, None), 401);
+    assert_eq!(get("other.example.org", true, None), 403);
+    assert_eq!(get("127.0.0.1", true, None), 200);
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_file(d.path().join("rt/hub.json"));
+    // the same token after a restart
+    let (mut child, info) = start();
+    assert_eq!(info["token"], token.trim());
+    let _ = child.kill();
+    let _ = child.wait();
+}

@@ -84,8 +84,30 @@ async fn auth(State(hub): State<Hub>, req: Request, next: Next) -> Response {
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
     let hostname = host.rsplit_once(':').map(|(h, _)| h).unwrap_or(host);
-    if !matches!(hostname, "127.0.0.1" | "localhost" | "[::1]" | "") {
+    let public = hub
+        .public_hosts
+        .read()
+        .unwrap()
+        .iter()
+        .any(|h| h.eq_ignore_ascii_case(hostname));
+    if !matches!(hostname, "127.0.0.1" | "localhost" | "[::1]" | "") && !public {
         return (StatusCode::FORBIDDEN, "forbidden host").into_response();
+    }
+    // behind a proxy that adds the token, a page of another site must not reach the
+    // hub through the person's browser: requests that name an origin come from this one
+    if public
+        && let Some(origin) = req
+            .headers()
+            .get(header::ORIGIN)
+            .and_then(|o| o.to_str().ok())
+    {
+        let o = origin
+            .strip_prefix("https://")
+            .or_else(|| origin.strip_prefix("http://"))
+            .unwrap_or("");
+        if !o.eq_ignore_ascii_case(host) {
+            return (StatusCode::FORBIDDEN, "forbidden origin").into_response();
+        }
     }
     let path = req.uri().path();
     if !path.starts_with("/api/") {

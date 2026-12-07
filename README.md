@@ -229,6 +229,28 @@ gamma run through --host gpu --device cuda:0
 A host can name a job-queue command that runs in front of the worker:
 [docs/remote.md](docs/remote.md).
 
+## gamma on your other devices
+
+The hub serves the same interface to a browser, so a phone or another
+computer can look at the designs and talk to the agent of each project. The
+hub listens on 127.0.0.1 only; put your own reverse proxy and login in front
+of it and let the proxy add the hub's token:
+
+```bash
+gamma hub --service --port 7878 --public-host gamma.example.org --token-file ~/.config/gamma/hub-token
+```
+
+`--public-host` lets the hub answer requests for that name, and refuses
+requests that another site's page makes through the browser. `--token-file`
+keeps the token the same across restarts, for the proxy to send as
+`Authorization: Bearer <token>` (the file is created readable by you only).
+`--service` suits a service manager (launchd, systemd): the hub waits for a
+hub the app started to end instead of exiting, and when gamma is updated it
+ends once nothing runs, so that the service manager starts the new version.
+The interface needs no token when the proxy adds it. Anyone who gets past
+the proxy can do everything you can in gamma, including running the agent:
+the proxy's login is the only lock.
+
 ## Documentation
 
 - [Architecture](docs/architecture.md): components, processes, data formats, why Tauri

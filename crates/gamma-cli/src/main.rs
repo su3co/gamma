@@ -47,6 +47,19 @@ enum Cmd {
         /// Print the browser address and keep running even if a hub is already up
         #[arg(long)]
         print_url: bool,
+        /// Also answer to this host name: your own reverse proxy serves gamma there to
+        /// other devices, after its own login, and adds the token to every request
+        /// (repeatable). The hub still listens on 127.0.0.1 only.
+        #[arg(long)]
+        public_host: Vec<String>,
+        /// Read the token from this file (created, readable by you only, if missing),
+        /// so that it stays the same across restarts (for a proxy's configuration)
+        #[arg(long)]
+        token_file: Option<PathBuf>,
+        /// Run as a service: wait for another hub to end instead of exiting, and end when
+        /// gamma is updated and nothing runs, for the service manager to start the new version
+        #[arg(long)]
+        service: bool,
     },
     /// MCP server for agents on standard input/output
     Mcp,
@@ -599,15 +612,65 @@ fn find_ui_dir(explicit: Option<PathBuf>) -> Option<PathBuf> {
     cands.into_iter().find(|c| c.join("index.html").is_file())
 }
 
-fn run_hub(port: u16, ui: Option<PathBuf>, idle_exit_min: u64, print_url: bool) -> Result<()> {
-    if let Some(i) = gamma_hub::read_hub_info()
-        && gamma_hub::discovery::alive(&i)
-    {
-        println!("a hub is already running at {} (pid {})", i.url(), i.pid);
-        if print_url {
-            println!("{}/?token={}", i.url(), i.token);
+struct HubService {
+    public_hosts: Vec<String>,
+    token_file: Option<PathBuf>,
+    service: bool,
+}
+
+/// The token in `path`, or a new one written there (readable by its owner only).
+fn token_from_file(path: &std::path::Path) -> Result<String> {
+    if let Ok(t) = std::fs::read_to_string(path) {
+        let t = t.trim().to_string();
+        if t.len() >= 16 {
+            return Ok(t);
         }
-        return Ok(());
+    }
+    let t: String = (0..48)
+        .map(|_| format!("{:x}", rand::random::<u8>() & 0xf))
+        .collect();
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    gamma_core::fsutil::atomic_write(path, t.as_bytes())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(t)
+}
+
+/// When the program file changes (an update replaced it): its size and time.
+fn exe_stamp() -> Option<(u64, std::time::SystemTime)> {
+    let m = std::fs::metadata(std::env::current_exe().ok()?).ok()?;
+    Some((m.len(), m.modified().ok()?))
+}
+
+fn run_hub(
+    port: u16,
+    ui: Option<PathBuf>,
+    idle_exit_min: u64,
+    print_url: bool,
+    svc: HubService,
+) -> Result<()> {
+    loop {
+        match gamma_hub::read_hub_info() {
+            Some(i) if gamma_hub::discovery::alive(&i) => {
+                if svc.service {
+                    // a hub the desktop app started: this one starts when it has ended
+                    eprintln!("waiting for the hub at {} (pid {}) to end", i.url(), i.pid);
+                    std::thread::sleep(Duration::from_secs(15));
+                    continue;
+                }
+                println!("a hub is already running at {} (pid {})", i.url(), i.pid);
+                if print_url {
+                    println!("{}/?token={}", i.url(), i.token);
+                }
+                return Ok(());
+            }
+            _ => break,
+        }
     }
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -619,13 +682,17 @@ fn run_hub(port: u16, ui: Option<PathBuf>, idle_exit_min: u64, print_url: bool) 
         .enable_all()
         .build()?;
     rt.block_on(async move {
-        let token: String = (0..32).map(|_| format!("{:x}", rand::random::<u8>() & 0xf)).collect();
+        let token: String = match &svc.token_file {
+            Some(f) => token_from_file(f)?,
+            None => (0..32).map(|_| format!("{:x}", rand::random::<u8>() & 0xf)).collect(),
+        };
         let worker = std::env::current_exe()?;
         let ui_dir = find_ui_dir(ui);
         let hub = gamma_hub::Hub::new(token.clone(), worker, ui_dir.clone());
+        *hub.public_hosts.write().unwrap() = svc.public_hosts.clone();
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.context("binding the hub's port")?;
         let addr = listener.local_addr()?;
-        let info = gamma_hub::HubInfo { port: addr.port(), pid: std::process::id(), token: token.clone(), version: gamma_core::VERSION.into() };
+        let info = gamma_hub::HubInfo { port: addr.port(), pid: std::process::id(), token: token.clone(), version: gamma_core::VERSION.into(), service: svc.service };
         gamma_hub::discovery::write_hub_info(&info)?;
         eprintln!("gamma hub {} on {}{}", gamma_core::VERSION, info.url(), if ui_dir.is_some() { "" } else { " (no interface folder: API only)" });
         if print_url {
@@ -634,7 +701,25 @@ fn run_hub(port: u16, ui: Option<PathBuf>, idle_exit_min: u64, print_url: bool) 
         let app = gamma_hub::api::router(hub.clone());
         let pid = std::process::id();
         let h2 = hub.clone();
+        let h3 = hub.clone();
+        let service = svc.service;
         let shutdown = async move {
+            // a service ends when gamma has been updated and nothing runs; its service
+            // manager starts the new version
+            let updated = async {
+                if !service {
+                    std::future::pending::<()>().await;
+                }
+                let first = exe_stamp();
+                loop {
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    let now = exe_stamp();
+                    if now.is_some() && now != first && h3.jobs.active() == 0 && h3.agents.sessions.lock().unwrap().iter().all(|(_, s)| s.try_lock().map(|g| !g.busy).unwrap_or(false)) {
+                        eprintln!("gamma was updated: ending, for the new version to start");
+                        break;
+                    }
+                }
+            };
             let idle = async {
                 if idle_exit_min == 0 {
                     std::future::pending::<()>().await;
@@ -657,11 +742,11 @@ fn run_hub(port: u16, ui: Option<PathBuf>, idle_exit_min: u64, print_url: bool) 
             {
                 use tokio::signal::unix::{SignalKind, signal};
                 let mut term = signal(SignalKind::terminate()).unwrap();
-                tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = term.recv() => {}, _ = idle => {} }
+                tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = term.recv() => {}, _ = idle => {}, _ = updated => {} }
             }
             #[cfg(not(unix))]
             {
-                tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = idle => {} }
+                tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = idle => {}, _ = updated => {} }
             }
         };
         axum::serve(listener, app).with_graceful_shutdown(shutdown).await?;
@@ -686,7 +771,20 @@ fn real_main(cli: &Cli) -> Result<()> {
             ui,
             idle_exit_min,
             print_url,
-        } => run_hub(*port, ui.clone(), *idle_exit_min, *print_url),
+            public_host,
+            token_file,
+            service,
+        } => run_hub(
+            *port,
+            ui.clone(),
+            *idle_exit_min,
+            *print_url,
+            HubService {
+                public_hosts: public_host.clone(),
+                token_file: token_file.clone(),
+                service: *service,
+            },
+        ),
         Cmd::Mcp => mcp::serve(cli.project.clone()),
         Cmd::Worker { cmd } => match cmd {
             WorkerCmd::Run {

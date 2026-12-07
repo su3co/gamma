@@ -511,6 +511,15 @@ can be turned off. Agent processes run with the project folder as working
 directory and the person's own agent credentials; gamma does not see or
 store them. SSH uses the person's own SSH configuration and keys.
 
+Serving gamma to other devices goes through a reverse proxy the person runs
+and logs in to. The hub still binds to loopback; `--public-host` adds names
+to the host check that otherwise accepts only loopback names (against DNS
+rebinding), and for those names a request whose `Origin` is not the same
+site is refused, so another site's page cannot drive the hub through a
+logged-in browser. `--token-file` keeps the token stable (the file is
+created with owner-only permissions) for the proxy to send as a bearer
+token; the interface then makes its requests without a token of its own.
+
 ## 10. Left out of the first release
 
 - A Windows installer (the workspace builds and its tests pass on Windows in CI; the installer and the updater there are configured but have not been run).

@@ -116,6 +116,11 @@ for (const theme of ["dark", "light"]) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
   page.on("console", (m) => { if (m.type() === "error") errors.push(`${theme}: ${m.text()}`); });
   page.on("pageerror", (e) => errors.push(`${theme}: ${e.message}`));
+  // requests still open, for the diagnosis of a slow answer (a browser opens 6 connections to one host)
+  const open = new Map();
+  page.on("request", (r) => open.set(r, r.url().replace(/^https?:\/\/[^/]+/, "").replace(/[?&]token=[^&]*/, "")));
+  page.on("requestfinished", (r) => open.delete(r));
+  page.on("requestfailed", (r) => open.delete(r));
   page.on("response", (r) => { if (r.status() >= 400) errors.push(`${theme}: ${r.status()} ${r.url().replace(/token=[0-9a-f]+/, "token=…")}`); });
   await page.addInitScript((t) => { localStorage.setItem("gamma-theme", t); localStorage.setItem("gamma-tab", "layout"); }, theme);
   const tLoad = Date.now();
@@ -173,10 +178,14 @@ for (const theme of ["dark", "light"]) {
       if (!ask) { failed = true; console.log(`FAIL ${theme}: the agent's question is not shown`); }
       else {
         await page.screenshot({ path: join(out, `agent-ask-${theme}.png`) });
+        const t0 = Date.now();
+        const answer = page.waitForResponse((r) => r.url().includes("/agent/permission"), { timeout: 30000 }).then((r) => `${r.status()} after ${Date.now() - t0} ms`).catch(() => "no response");
         await ask.click();
+        const clicked = Date.now() - t0;
+        const inflight = [...open.values()].slice(0, 8);
         const done = await page.waitForFunction(() => /Done: the notes are written\./.test(document.querySelector(".agent .log")?.textContent ?? ""), null, { timeout: 20000 }).catch(() => null);
         const panel = await page.evaluate(() => ({ plan: document.querySelectorAll(".agent .msg.plan > div").length, answer: document.querySelector(".agent .msg.ask")?.textContent ?? "", bold: document.querySelector(".agent .msg.assistant b")?.textContent ?? "" }));
-        if (!done || panel.plan !== 2 || !panel.answer.includes("→ Allow once") || panel.bold !== "port:o1") { failed = true; console.log(`FAIL ${theme}: the agent's turn did not finish as asked (${JSON.stringify(panel)})`); }
+        if (!done || panel.plan !== 2 || !panel.answer.includes("→ Allow once") || panel.bold !== "port:o1") { failed = true; console.log(`FAIL ${theme}: the agent's turn did not finish as asked (${JSON.stringify({ ...panel, clicked, inflight, reply: await answer })})`); }
         await page.screenshot({ path: join(out, `agent-${theme}.png`) });
       }
     }

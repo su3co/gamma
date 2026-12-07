@@ -25,6 +25,9 @@ gamma hub [OPTIONS]
 | `--ui <UI>` | Folder of the built interface to serve to browsers |
 | `--idle-exit-min <IDLE_EXIT_MIN>` | Exit after this many idle minutes (0: never) (default: `0`) |
 | `--print-url` | Print the browser address and keep running even if a hub is already up |
+| `--public-host <PUBLIC_HOST>` | Also answer to this host name: your own reverse proxy serves gamma there to other devices, after its own login, and adds the token to every request (repeatable). The hub still listens on 127.0.0.1 only |
+| `--token-file <TOKEN_FILE>` | Read the token from this file (created, readable by you only, if missing), so that it stays the same across restarts (for a proxy's configuration) |
+| `--service` | Run as a service: wait for another hub to end instead of exiting, and end when gamma is updated and nothing runs, for the service manager to start the new version |
 
 ### `gamma mcp`
 
