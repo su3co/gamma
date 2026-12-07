@@ -1492,6 +1492,7 @@ dependencies = [
  "gamma-sim",
  "gamma-studies",
  "hex",
+ "libc",
  "notify",
  "rand 0.9.5",
  "reqwest 0.12.28",

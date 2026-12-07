@@ -1642,7 +1642,15 @@ fn project_files() {
     assert_eq!(up["autobuild"], false, "{up}");
     assert_eq!(up["imported"]["file"], "wire.gm");
     let up_root = PathBuf::from(up["root"].as_str().unwrap());
-    assert!(up_root.starts_with(d.path().join("imports").canonicalize().unwrap()));
+    // (both canonical: Windows paths may come back in their \\?\ form or not)
+    assert!(
+        up_root
+            .canonicalize()
+            .unwrap()
+            .starts_with(d.path().join("imports").canonicalize().unwrap()),
+        "{}",
+        up_root.display()
+    );
     assert!(up_root.join("build/wire.gds").is_file());
     let upid = up["id"].as_str().unwrap();
     let cps = hub.get(&format!("/api/p/{upid}/checkpoints"));
