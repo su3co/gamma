@@ -514,24 +514,7 @@ fn real_main(cli: &Cli) -> Result<()> {
         Cmd::Stop => {
             match gamma_hub::read_hub_info() {
                 Some(i) if gamma_hub::discovery::alive(&i) => {
-                    #[cfg(unix)]
-                    let st = std::process::Command::new("kill")
-                        .arg(i.pid.to_string())
-                        .status()?;
-                    #[cfg(windows)]
-                    let st = gamma_core::process::command("taskkill")
-                        .args(["/PID", &i.pid.to_string(), "/T", "/F"])
-                        .stdout(std::process::Stdio::null())
-                        .status()?;
-                    #[cfg(not(any(unix, windows)))]
-                    let st: std::process::ExitStatus =
-                        anyhow::bail!("stopping the hub is not supported here");
-                    if !st.success() {
-                        anyhow::bail!("could not stop the hub (pid {})", i.pid);
-                    }
-                    // a hub ended by taskkill cannot remove its address file itself
-                    #[cfg(windows)]
-                    gamma_hub::discovery::remove_hub_info(i.pid);
+                    gamma_hub::discovery::stop(&i)?;
                     println!("stopped the hub (pid {})", i.pid);
                 }
                 _ => println!("no hub is running"),

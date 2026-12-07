@@ -81,6 +81,59 @@ pub fn alive(info: &HubInfo) -> bool {
     }
 }
 
+/// The hub's own report (`GET /api/hub`: version, active jobs, agent
+/// sessions, open windows, ...), if it answers.
+pub fn status(info: &HubInfo) -> Option<serde_json::Value> {
+    use std::io::{Read, Write};
+    let mut s = std::net::TcpStream::connect_timeout(
+        &([127, 0, 0, 1], info.port).into(),
+        Duration::from_millis(400),
+    )
+    .ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
+    let req = format!(
+        "GET /api/hub HTTP/1.0\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\n\r\n",
+        info.token
+    );
+    s.write_all(req.as_bytes()).ok()?;
+    // HTTP/1.0: the hub closes the connection after the response
+    let mut raw = Vec::new();
+    s.read_to_end(&mut raw).ok()?;
+    let text = String::from_utf8_lossy(&raw);
+    let (head, body) = text.split_once("\r\n\r\n")?;
+    if !head.lines().next()?.contains(" 200 ") {
+        return None;
+    }
+    serde_json::from_str(body).ok()
+}
+
+/// End the hub of `info` (its process; on Windows with taskkill, which gives
+/// it no chance to clean up) and remove its address file.
+pub fn stop(info: &HubInfo) -> Result<()> {
+    let pid = info.pid.to_string();
+    #[cfg(unix)]
+    let st = std::process::Command::new("kill").arg(&pid).status()?;
+    #[cfg(windows)]
+    let st = gamma_core::process::command("taskkill")
+        .args(["/PID", &pid, "/T", "/F"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()?;
+    #[cfg(not(any(unix, windows)))]
+    let st: std::process::ExitStatus = bail!("stopping the hub is not supported here");
+    if !st.success() {
+        bail!("could not stop the hub (pid {pid})");
+    }
+    for _ in 0..100 {
+        if !alive(info) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    remove_hub_info(info.pid);
+    Ok(())
+}
+
 /// The running hub, or a new one started from `program hub --detach`.
 pub fn connect_or_spawn(program: &std::path::Path) -> Result<HubInfo> {
     connect_or_spawn_with(program, &[])

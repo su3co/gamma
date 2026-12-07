@@ -773,3 +773,44 @@ DOC"#,
     drop(stdin);
     let _ = mcp.wait();
 }
+
+#[test]
+fn gamma_stop_ends_the_hub_and_removes_its_address_file() {
+    let d = tempfile::tempdir().unwrap();
+    let mut hub = start_hub(d.path());
+    // an idle hub reports nothing that keeps it running (the desktop app replaces an idle hub of
+    // another version)
+    let info = hub.get("/api/hub");
+    assert_eq!(info["jobs_active"], 0, "{info}");
+    assert_eq!(info["agent_sessions"], 0, "{info}");
+    assert_eq!(info["clients"], 0, "{info}");
+    let stop = || {
+        let out = Command::new(GAMMA)
+            .arg("stop")
+            .envs(hub.env.iter().map(|(k, v)| (k.as_str(), v.as_os_str())))
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let said = stop();
+    assert!(said.contains("stopped the hub"), "{said}");
+    let t0 = Instant::now();
+    while hub.child.try_wait().unwrap().is_none() {
+        assert!(
+            t0.elapsed() < Duration::from_secs(10),
+            "the hub is still running"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        !d.path().join("rt/hub.json").exists(),
+        "the address file is left"
+    );
+    let said = stop();
+    assert!(said.contains("no hub is running"), "{said}");
+}

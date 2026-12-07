@@ -41,6 +41,17 @@ fn hub_address(state: tauri::State<Shell>) -> Result<Value, String> {
     {
         return Ok(json!({"url": h.url(), "token": h.token}));
     }
+    // a hub of another version (the one before an update or a rollback, still running) gives way
+    // to this version's own when it runs nothing: no job and no agent turn
+    if g.is_none()
+        && let Some(i) = gamma_hub::read_hub_info()
+        && i.version != gamma_core::VERSION
+        && gamma_hub::discovery::status(&i).is_some_and(|s| {
+            s["jobs_active"].as_u64() == Some(0) && s["agent_sessions"].as_u64() == Some(0)
+        })
+    {
+        let _ = gamma_hub::discovery::stop(&i);
+    }
     let h =
         gamma_hub::discovery::connect_or_spawn_with(&gamma_program(), &["--idle-exit-min", "30"])
             .map_err(|e| format!("{e:#}"))?;

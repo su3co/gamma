@@ -159,6 +159,7 @@ impl Hub {
             "portable_gpu": cfg!(feature = "wgpu"),
             "jobs_active": self.jobs.active(),
             "clients": self.clients.load(std::sync::atomic::Ordering::Relaxed),
+            "agent_sessions": self.agents.sessions.lock().unwrap().len(),
             "platform": format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
             "recent": recent(),
         })

@@ -44,6 +44,10 @@ section is copied into the update feed and the release notes.
   open on a project: it counted only jobs and agent sessions as activity, so
   after 30 minutes without either it ended and left the window disconnected.
   The start page asks the app for a hub again if its hub has ended.
+- After an update or a rollback the desktop app replaces a running hub of
+  another version, if that hub runs nothing (no job, no agent turn): the
+  app went on with the hub of the version before, so going back from a
+  version whose hub was broken did not help until that hub ended.
 - The numbers of a study's result tables stay on one line; a wide matrix
   (the capacitances of many conductors) scrolls sideways.
 - Built with lightsim 0.1.3 (67c5507c): bodies that share a face in a cell
