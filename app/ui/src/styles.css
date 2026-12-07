@@ -171,6 +171,14 @@ table.data tr[data-click]:hover td { background: var(--ground-2); }
 .pill { font: 11px var(--mono); padding: 1px 6px; border-radius: 9px; border: 1px solid var(--rule); color: var(--ink-2); }
 .pill.done { color: var(--ok); border-color: var(--ok); } .pill.failed { color: var(--err); border-color: var(--err); } .pill.running { color: var(--warn); border-color: var(--warn); }
 
+/* the start page's list of projects */
+.projects-section input[type=search] { width: 100%; max-width: 420px; margin: 0 0 8px; background: var(--ground-2); border: 1px solid var(--rule); border-radius: 3px; padding: 6px 9px; font: 13px var(--sans); color: var(--ink); }
+.project-list { display: flex; flex-direction: column; max-height: 46vh; overflow: auto; border-top: 1px solid var(--hair); }
+.project-row { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--hair); padding: 8px 2px; cursor: pointer; color: var(--ink); }
+.project-row:hover { background: var(--ground-2); }
+.project-row .name { font: 700 14px var(--sans); }
+.project-row .desc { font: 13px var(--serif); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+
 /* notes: the project's Markdown files */
 .notes-wrap { display: grid; grid-template-columns: 1fr; gap: 26px; max-width: 1180px; }
 .notes-wrap.with-files { grid-template-columns: 210px minmax(0, 1fr); }

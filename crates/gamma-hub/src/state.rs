@@ -170,8 +170,44 @@ impl Hub {
             "agent_sessions": self.agents.sessions.lock().unwrap().len(),
             "platform": format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
             "recent": recent(),
+            "folder": {
+                "path": self.config.lock().unwrap().projects_dir(),
+                "projects": folder_projects(&self.config.lock().unwrap().projects_dir()),
+            },
         })
     }
+}
+
+/// The projects in gamma's projects folder (its subfolders with a gamma.toml),
+/// most recently changed first: name, description and folder.
+pub fn folder_projects(dir: &Path) -> Vec<Value> {
+    #[derive(serde::Deserialize)]
+    struct OnlyMeta {
+        project: gamma_core::project::ProjectMeta,
+    }
+    let stamp = |p: &Path| {
+        [p.join("gamma.toml"), p.join(".git/index"), p.to_path_buf()]
+            .iter()
+            .filter_map(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok())
+            .max()
+    };
+    let mut found: Vec<(Option<std::time::SystemTime>, Value)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .take(1000)
+        .filter_map(|e| {
+            let p = e.path();
+            let text = std::fs::read_to_string(p.join("gamma.toml")).ok()?;
+            let m: OnlyMeta = toml::from_str(&text).ok()?;
+            Some((
+                stamp(&p),
+                json!({"path": p, "name": m.project.name, "description": m.project.description}),
+            ))
+        })
+        .collect();
+    found.sort_by_key(|a| std::cmp::Reverse(a.0));
+    found.into_iter().map(|(_, v)| v).take(300).collect()
 }
 
 fn recent_path() -> PathBuf {

@@ -107,6 +107,9 @@ function startScreen(info: any) {
     try { const pr = await post("/api/init", { path: path.value }); await openProject(pr, info); }
     catch (e: any) { toast(e.message, "err", 8000); }
   };
+  // recent projects outside gamma's projects folder (those inside are listed by name)
+  const inFolder = new Set((info.folder?.projects ?? []).map((p: any) => p.path));
+  const otherRecent: string[] = (info.recent ?? []).filter((r: string) => !inFolder.has(r));
   const page = el("div", { class: "empty-view start", style: { gridRow: "1 / -1" } });
   page.addEventListener("dragover", (e) => e.preventDefault());
   page.addEventListener("drop", async (e) => {
@@ -122,8 +125,22 @@ function startScreen(info: any) {
     el("div", { class: "project-folder", style: { margin: "22px 0 10px", display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" } }, path,
       el("button", { class: "link accent", onclick: () => open(path.value) }, "Open"), el("button", { class: "link", onclick: create }, "Create project here")),
     el("div", { style: { margin: "4px 0 10px" } }, importButton((pr) => openProject(pr, info))),
-    info.recent?.length ? el("div", {}, el("p", { class: "muted small", style: { margin: "18px 0 6px" } }, "Recent"), ...info.recent.map((r: string) => el("div", {}, el("button", { class: "link mono", onclick: () => open(r) }, r)))) : null));
+    projectList(info, open),
+    otherRecent.length ? el("div", {}, el("p", { class: "muted small", style: { margin: "18px 0 6px" } }, "Recent"), ...otherRecent.map((r: string) => el("div", {}, el("button", { class: "link mono", onclick: () => open(r) }, r)))) : null));
   return page;
+}
+
+/** The projects in gamma's projects folder, by name, most recently changed first. */
+function projectList(info: any, open: (path: string) => void) {
+  const all: any[] = info.folder?.projects ?? [];
+  if (!all.length) return null;
+  const list = el("div", { class: "project-list" });
+  const show = (items: any[]) => list.replaceChildren(...items.map((p) => el("button", { class: "project-row", title: p.path, onclick: () => open(p.path) },
+    el("span", { class: "name" }, p.name), p.description ? el("span", { class: "desc" }, p.description) : null)));
+  show(all);
+  const filter = all.length > 8 ? el("input", { type: "search", placeholder: "Find a project", "aria-label": "Find a project",
+    oninput: (e: Event) => { const q = (e.target as HTMLInputElement).value.toLowerCase(); show(all.filter((p) => `${p.name} ${p.description}`.toLowerCase().includes(q))); } }) : null;
+  return el("div", { class: "projects-section" }, el("p", { class: "muted small", style: { margin: "18px 0 6px" } }, `Projects · ${all.length}`), filter, list);
 }
 
 async function openProject(project: any, hubInfo: any) {

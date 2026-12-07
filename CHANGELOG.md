@@ -5,6 +5,9 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+- The start page lists the projects in gamma's projects folder by name and
+  description, most recently changed first, with a search box when there
+  are many; Recent keeps the projects opened from elsewhere.
 - DFT studies run Quantum ESPRESSO and phonopy on crystals and slabs.
   Studies displays electronic bands, gaps, DOS, optical constants, phonon
   bands and Γ frequencies. The hub, CLI, MCP and Studies view can fit an
