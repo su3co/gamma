@@ -21,6 +21,7 @@ pub mod jobs;
 pub mod pdk;
 pub mod projects;
 pub mod remote;
+pub mod show;
 pub mod state;
 pub mod views;
 pub mod watch;

@@ -3,6 +3,7 @@
 
 mod client;
 mod mcp;
+mod mcp_http;
 #[cfg(test)]
 mod reference;
 mod worker;
@@ -299,6 +300,23 @@ enum Cmd {
     Project {
         #[command(subcommand)]
         cmd: ProjectCmd,
+    },
+    /// Connect an agent or app on this computer to gamma, for every project: adds gamma's
+    /// MCP server to Claude Code, Codex, OpenCode or Gemini CLI, or says what to add to another
+    Connect {
+        /// claude, codex, opencode, gemini, or another name (shows what to add). Without
+        /// one: which of them are installed and how each connects
+        harness: Option<String>,
+        /// Show the command instead of running it
+        #[arg(long)]
+        print: bool,
+        /// Take gamma out of the harness again
+        #[arg(long)]
+        remove: bool,
+        /// The address and token of the running hub's MCP endpoint, for apps that connect
+        /// to an address instead of starting a program
+        #[arg(long)]
+        http: bool,
     },
     /// Stop the hub
     Stop,
@@ -742,7 +760,7 @@ fn run_hub(
         if print_url {
             println!("{}/?token={}", info.url(), token);
         }
-        let app = gamma_hub::api::router(hub.clone());
+        let app = gamma_hub::api::router_with(hub.clone(), mcp_http::routes(info.clone()));
         let pid = std::process::id();
         let h2 = hub.clone();
         let h3 = hub.clone();
@@ -773,6 +791,8 @@ fn run_hub(
                     tokio::time::sleep(Duration::from_secs(30)).await;
                     // a job, an agent session or an open window keeps the hub running
                     let busy = h2.jobs.active() > 0
+                        || h2.agent_recent(Duration::from_secs(600))
+                        || h2.window_waiting()
                         || !h2.agents.sessions.lock().unwrap().is_empty()
                         || h2.clients.load(std::sync::atomic::Ordering::Relaxed) > 0;
                     if busy {
@@ -905,6 +925,12 @@ fn real_main(cli: &Cli) -> Result<()> {
             }
             Ok(())
         }
+        Cmd::Connect {
+            harness,
+            print,
+            remove,
+            http,
+        } => connect(harness.as_deref(), *print, *remove, *http),
         Cmd::Stop => {
             match gamma_hub::read_hub_info() {
                 Some(i) if gamma_hub::discovery::alive(&i) => {
@@ -1720,6 +1746,136 @@ fn agent_setup(root: &Path, provider: &str) -> Result<()> {
                 gamma_hub::config::UserConfig::path().display()
             );
         }
+    }
+    Ok(())
+}
+
+/// How each harness with a command for it takes an MCP server for every
+/// project: its program, the arguments that add `gamma mcp` and the ones that
+/// remove it.
+fn harness_commands(gamma: &str) -> Vec<(&'static str, &'static str, Vec<String>, Vec<String>)> {
+    let v = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    vec![
+        (
+            "claude",
+            "Claude Code",
+            v(&["mcp", "add", "--scope", "user", "gamma", "--", gamma, "mcp"]),
+            v(&["mcp", "remove", "--scope", "user", "gamma"]),
+        ),
+        (
+            "codex",
+            "Codex",
+            v(&["mcp", "add", "gamma", "--", gamma, "mcp"]),
+            v(&["mcp", "remove", "gamma"]),
+        ),
+        (
+            "opencode",
+            "OpenCode",
+            v(&["mcp", "add", "--global", "gamma", "--", gamma, "mcp"]),
+            vec![],
+        ),
+        (
+            "gemini",
+            "Gemini CLI",
+            v(&["mcp", "add", "--scope", "user", "gamma", gamma, "mcp"]),
+            v(&["mcp", "remove", "--scope", "user", "gamma"]),
+        ),
+    ]
+}
+
+fn command_line(program: &str, args: &[String]) -> String {
+    std::iter::once(program)
+        .chain(args.iter().map(String::as_str))
+        .map(|a| {
+            if a.contains([' ', '"', '\\']) {
+                format!("\"{}\"", a.replace('\\', "\\\\").replace('"', "\\\""))
+            } else {
+                a.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn connect(harness: Option<&str>, print: bool, remove: bool, http: bool) -> Result<()> {
+    let exe = std::env::current_exe()?;
+    let gamma = exe.display().to_string();
+    let known = harness_commands(&gamma);
+    let entry = serde_json::to_string_pretty(
+        &json!({"mcpServers": {"gamma": {"command": gamma, "args": ["mcp"]}}}),
+    )?;
+    if http {
+        let c = Client::connect("cli")?;
+        println!(
+            "gamma's MCP endpoint (Streamable HTTP), served by the hub running now:\n\n  \
+             address  {}/mcp\n  header   Authorization: Bearer {}\n\n\
+             The port and the token are new each time the hub starts. For an address that stays, \
+             run the hub yourself:\n\n  gamma hub --port 7421 --token-file <a file only you can read>\n\n\
+             An agent on this computer connects more simply by starting `gamma mcp` \
+             (`gamma connect <harness>`).",
+            c.info.url(),
+            c.info.token
+        );
+        return Ok(());
+    }
+    let Some(name) = harness else {
+        println!(
+            "gamma serves its tools to any agent that speaks MCP. The agent starts `gamma mcp` \
+             (which starts gamma's hub when none runs); nothing has to be open first.\n"
+        );
+        for (program, title, add, _) in &known {
+            let found = gamma_hub::agent::which(program).is_some();
+            println!(
+                "  {title}: {}\n      gamma connect {program}    (runs: {})",
+                if found { "installed" } else { "not found" },
+                command_line(program, add)
+            );
+        }
+        println!(
+            "\nAnother agent or app (Cursor, VS Code, Claude Desktop, omp, Goose, ...): add this to its MCP servers\n\n{entry}\n\n\
+             One that connects to an address: `gamma connect --http`.\n\
+             For one project only: `gamma agent setup` in its folder."
+        );
+        return Ok(());
+    };
+    let Some((program, title, add, rm)) = known.iter().find(|k| k.0 == name) else {
+        println!(
+            "gamma has no command for {name}: add this to its MCP servers (a program on standard input and output)\n\n{entry}"
+        );
+        return Ok(());
+    };
+    let args = if remove { rm } else { add };
+    if args.is_empty() {
+        bail!(
+            "{title} has no command to remove a server: take `gamma` out of its configuration file"
+        );
+    }
+    if print {
+        println!("{}", command_line(program, args));
+        return Ok(());
+    }
+    let Some(path) = gamma_hub::agent::which(program) else {
+        bail!(
+            "{title} (`{program}`) is not on PATH; once it is installed: {}",
+            command_line(program, args)
+        );
+    };
+    let run = |args: &[String]| gamma_core::process::command(&path).args(args).status();
+    let mut status = run(args)?;
+    if !status.success() && !remove && !rm.is_empty() {
+        // already there from an earlier version or another folder: replace it
+        let _ = run(rm);
+        status = run(args)?;
+    }
+    if !status.success() {
+        bail!("`{}` failed", command_line(program, args));
+    }
+    if remove {
+        println!("gamma is no longer among {title}'s MCP servers");
+    } else {
+        println!(
+            "{title} now has gamma's tools in every project: ask it to open a gamma project or example and show it to you"
+        );
     }
     Ok(())
 }

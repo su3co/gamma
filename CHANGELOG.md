@@ -5,6 +5,21 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+- Any agent connects to gamma with one command: `gamma connect claude`
+  (also `codex`, `opencode`, `gemini`; `gamma connect` prints the entry for
+  any other MCP client) adds gamma's tools to the harness for every
+  project. The hub also serves them over HTTP at `/mcp`
+  (`gamma connect --http`).
+- An agent opens projects by name and shows you what it is doing:
+  `projects_list`, `project_open` and `project_new` need no project folder,
+  and `view_show` brings your gamma window to a view (the window opens if
+  it is closed, and changes project if it shows another) while the agent
+  gets the same picture. Every project tool takes `project` to act on
+  another project.
+- Agents without file access (chat apps) read and change a project with
+  `file_list`, `file_read` and `file_write`, and read gamma's working
+  instructions with `guide`. Tools that only read are marked read-only.
+- The window's title follows a project that is renamed while it is open.
 - DFT studies on NVIDIA GPUs: `packaging/qe-gpu` builds Quantum ESPRESSO
   with every program a study runs (NVIDIA's image has only `pw.x` and
   `cp.x`). Point `GAMMA_QE_PREFIX` at the image; the silicon example

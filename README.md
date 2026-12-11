@@ -50,11 +50,14 @@ you use, and every view follows its edits as it makes them.
   or several), and GPU servers over SSH — design on a laptop, simulate on an
   RTX PRO 6000 or a GB10, with progress and field slices streamed back.
   Device, memory and time estimates before every run.
-- **Built for agents**: an MCP server with 54 tools (inspect layout and
-  stack, pick a PDK and its cells and show them to you, place and route
-  gdsfactory components, set up and run simulations, circuits and studies,
-  read results, design-rule and consistency checks, render any view as an
-  image, make and render films), a CLI with the same verbs, skills for
+- **Built for agents**: an MCP server with 62 tools, over standard input
+  and output or HTTP, that any harness connects to with one command (open a
+  project by name, show you a view in your window and see the same picture,
+  inspect layout and stack, pick a PDK and its cells, place and route
+  gdsfactory components, edit the project's files, set up and run
+  simulations, circuits and studies, read results, design-rule and
+  consistency checks, make and render films), a CLI with the same verbs,
+  skills for
   gdsfactory, each engine and pic4D, a design history with a checkpoint at
   the end of every agent turn, and click-to-reference: select a port or
   monitor and ask about it.
@@ -257,9 +260,17 @@ it.
 ## Agents
 
 ```bash
-gamma agent setup claude      # writes .mcp.json in the project; then run `claude` there
-gamma agent setup codex       # prints the Codex configuration
+gamma connect claude          # Claude Code gets gamma's tools in every project
+gamma connect codex           # Codex; also opencode, gemini
+gamma connect                 # what is installed, and the entry for any other MCP client
 ```
+
+Then ask the agent, from any folder: "open the MMI splitter example in gamma
+and show me its layout", "narrow the gap to 180 nm, run the preview and show
+me the field". It opens the project by name, your gamma window comes up on
+what it shows (the agent sees the same picture), and the views follow its
+changes. Apps that connect to an address use the hub's HTTP endpoint
+(`gamma connect --http`).
 
 Or use the conversation panel in the app, which runs the agent for you and
 checkpoints every turn: Claude Code, Codex, or an agent that speaks the

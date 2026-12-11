@@ -126,7 +126,8 @@ pub fn mcp_config(root: &Path, gamma: &Path) -> Value {
     json!({"mcpServers": {"gamma": {"command": gamma, "args": ["mcp", "--project", root]}}})
 }
 
-fn which(prog: &str) -> Option<PathBuf> {
+/// A program on PATH.
+pub fn which(prog: &str) -> Option<PathBuf> {
     // (on Windows a program is `claude.exe`, or `claude.cmd` as npm installs it)
     let names: Vec<String> = if cfg!(windows) {
         [".exe", ".cmd", ".bat", ""]

@@ -477,6 +477,21 @@ gamma project inspect <FILE>
 |---|---|
 | `<FILE>` | The .gm file |
 
+### `gamma connect`
+
+Connect an agent or app on this computer to gamma, for every project: adds gamma's MCP server to Claude Code, Codex, OpenCode or Gemini CLI, or says what to add to another
+
+```text
+gamma connect [<HARNESS>] [OPTIONS]
+```
+
+| Argument | Meaning |
+|---|---|
+| `<HARNESS>` | claude, codex, opencode, gemini, or another name (shows what to add). Without one: which of them are installed and how each connects |
+| `--print` | Show the command instead of running it |
+| `--remove` | Take gamma out of the harness again |
+| `--http` | The address and token of the running hub's MCP endpoint, for apps that connect to an address instead of starting a program |
+
 ### `gamma stop`
 
 Stop the hub
@@ -487,7 +502,40 @@ gamma stop
 
 ## MCP tools
 
-`gamma mcp` serves 54 tools to an agent over standard input and output (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it makes them. Lengths are in µm unless a description says otherwise.
+gamma serves 62 tools to an agent: `gamma mcp` over standard input and output, and the hub over HTTP at `/mcp` (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it makes them. A session works in one project (`project_open`, `example_open`, `project_new`, or the folder `gamma mcp` starts in); every tool that acts on a project also takes `project`, the name or folder of another one, for that call. Lengths are in µm unless a description says otherwise.
+
+### `projects_list`
+
+The gamma projects on this machine: the ones open now, the ones in gamma's projects folder (name, description, folder), recent ones elsewhere, and the one this session works in. Start here when no project is open.
+
+No parameters.
+
+### `project_open`
+
+Open a project by its name (as projects_list gives it) or its folder and work in it from now on: the other tools then act on it. It comes up in the person's gamma window too unless show is false. Returns its overview (as project_info).
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `project` | string, required | project name or folder |
+| `show` | boolean | bring it up in the person's window (default true) |
+
+### `project_new`
+
+Create an empty project and work in it from now on: gamma.toml, a layer stack (stack.toml, 220 nm silicon on insulator) and folders for the layout, simulations, circuits and studies. It goes in gamma's projects folder unless `folder` names another place. Read guide topic=gamma for what to write next.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `folder` | string | the new project's folder (default: one named after it in the projects folder) |
+| `name` | string, required | project name |
+| `show` | boolean | bring it up in the person's window (default true) |
+
+### `guide`
+
+gamma's working instructions for agents, by topic: gamma (the project format and the way of working: read it first), gdsfactory-pic (layout generators and netlists), lightsim-fdtd (simulation scripts), lightsim-quantum (circuits of quantum light), atomsim (structures and MEMS), electronsim (electronic circuits), dft (materials), pic4d (films). Without a topic: the list.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `topic` | string | one of the topics |
 
 ### `examples_list`
 
@@ -698,6 +746,57 @@ Render a viewer to an image to look at it: layout (highlight=refs separated by ;
 | `view` | string, required | layout \| 3d \| setup \| field \| live \| spectrum \| sparams \| decay \| time |
 | `width` | number | px |
 | `window` | string | x0,y0,x1,y1 in um |
+
+### `view_show`
+
+Show a view of the project in the person's gamma window: the window changes to it (to this project too, and a window opens if none is), and you get the same picture back. Views with a picture: layout (highlight, window), 3d, setup (sim), field, spectrum, sparams, decay, time (sim, run, monitor), live (job). Pages of the window without one: results, circuit, study, film (name picks which), pdk, history, notes. Use it whenever the person should look at something; view_render only renders for you.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `axis` | number | 0, 1, 2 |
+| `coord` | number | m |
+| `f` | number | frequency index |
+| `height` | number | px (of the picture) |
+| `highlight` | string | references to highlight, separated by ; |
+| `job` | string | job id (view live) |
+| `monitor` | string | monitor name |
+| `name` | string | the circuit, study or film to show |
+| `preview` | boolean | the coarse preview variant |
+| `quantity` | string | field quantity, e.g. \|E\|2, Ey (default \|E\|2) |
+| `run` | string | run id (default: the latest) |
+| `sim` | string | simulation name |
+| `theme` | string | dark \| light (of the picture) |
+| `view` | string, required | layout \| 3d \| setup \| field \| live \| spectrum \| sparams \| decay \| time \| results \| circuit \| study \| film \| pdk \| history \| notes |
+| `width` | number | px (of the picture) |
+| `window` | string | x0,y0,x1,y1 in um: the part of the layout to show |
+
+### `file_list`
+
+Files of the project with their sizes: gamma.toml, stack.toml, the layout generator and netlists, simulation scripts and specs, circuits, studies, films, notes. Results are left out unless `under` names their folder.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `under` | string | a folder inside the project, e.g. sims or results/splitter |
+
+### `file_read`
+
+Read a text file of the project (a script, a spec, gamma.toml, stack.toml, a netlist, a log), 400 lines at a time. For agents without file access of their own.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `from` | number | first line (default 1) |
+| `lines` | number | how many lines (default 400) |
+| `path` | string, required | path inside the project |
+
+### `file_write`
+
+Write a text file of the project: the whole file, or with `find` only that exact text (which must be in the file once) replaced by `content`. gamma then rebuilds what depends on the file and the person's views follow; call build to see the scripts' output.
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `content` | string, required | the file's text, or the text that replaces `find` |
+| `find` | string | exact text to replace, in the file once |
+| `path` | string, required | path inside the project |
 
 ### `selection_get`
 

@@ -78,9 +78,9 @@ packaging/       update feeds, Linux package repositories, release scripts
 
 ```
  person                         agent (Claude Code, Codex, ACP agents, ...)
-   |                                 |  stdio MCP
- gamma window (Tauri) ----+     gamma mcp ----+
- browser tab -------------+                   |
+   |                                 |  stdio MCP          | MCP over HTTP
+ gamma window (Tauri) ----+     gamma mcp ----+            |  (/mcp)
+ browser tab -------------+                   |            |
  gamma CLI ---------------+--- HTTP/WS ---> gamma hub  (one per machine and user)
                                                |  owns: projects, event logs, watchers,
                                                |        git, jobs, agent processes
@@ -88,6 +88,18 @@ packaging/       update feeds, Linux package repositories, release scripts
                                                +--> ssh HOST [launcher] gamma worker ...
                                                        (remote GPU host, NDJSON stream)
 ```
+
+An agent reaches the hub in two ways with the same tools: `gamma mcp`, a
+program the harness starts (it finds the hub, or starts one), and the hub's
+own `/mcp` route (MCP's Streamable HTTP transport, behind the hub's token)
+for clients that connect to an address. Both are one server
+(`crates/gamma-cli/src/mcp.rs`) that turns a tool call into hub calls; a
+session keeps the project it works in. When an agent asks to show something
+(`POST /api/p/{id}/show`), the hub sends `view.show` to the windows that
+have the project open, `window.project` to a window on another project, lets
+a window on the start page find it (`GET /api/show`, which that page asks
+every two seconds), and opens the desktop app or the browser when no window
+is there.
 
 - **gamma hub** listens on `127.0.0.1` on a free port and writes its port,
   process id, version and a random access token to

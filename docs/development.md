@@ -31,6 +31,7 @@ cargo fmt --all
 (cd app/ui && npm ci && npm run dev)                   # interface with hot reload (point it at a hub with ?token=)
 cargo build --release -p gamma-cli && target/release/gamma hub --print-url   # hub serving app/ui/dist
 node tests/ui/smoke.mjs                                # headless interface test, screenshots in target/ui-smoke
+node tests/ui/agent-show.mjs                           # an agent over MCP (HTTP and stdio) and a window that follows it
 (cd app && ui/node_modules/.bin/tauri dev)             # the desktop shell against the dev server
 ```
 

@@ -1,14 +1,79 @@
-//! `gamma mcp`: gamma's tools for agents, as a Model Context Protocol server
-//! on standard input and output (JSON-RPC 2.0, one message per line). Every
-//! tool forwards to the hub, so the person sees the agent's actions live.
+//! gamma's tools for agents, as a Model Context Protocol server: `gamma mcp`
+//! serves them on standard input and output (JSON-RPC 2.0, one message per
+//! line) and the hub serves the same ones over HTTP at `/mcp` (see
+//! `mcp_http`). Every tool forwards to the hub, so the person sees the agent's
+//! actions live.
 
 use crate::client::{Client, enc, enc_segment};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+/// The protocol revision this server answers with by default, and the ones it accepts.
 const PROTOCOL: &str = "2025-06-18";
+const PROTOCOLS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// What a client is told when it connects: how to work with gamma.
+const INSTRUCTIONS: &str = "gamma designs, simulates and tests photonic chips, and the person sees in their gamma window what you do. Start with projects_list, then project_open (a project by name or folder), example_open (a bundled example) or project_new; the other tools then act on that project, or on the one their `project` parameter names. Look: project_info, layout_summary, check, and view_render for a picture of any view (layout, 3d, setup, field, sparams, spectrum...). Show the person: view_show puts a view in their window (it opens one if none is) and gives you the same picture; pdk_show does it for a PDK cell. Change the design on the fly: place_component and route for netlists, or edit the project's text files (the layout generator, simulation scripts, gamma.toml, stack.toml) with file_read and file_write or your own file tools in the project folder; gamma rebuilds and the person's views follow. Simulate: sim_list, sim_setup (cost and run-time estimates: state them before long runs), sim_run (preview: true for a quick check; wait_s to wait), then results and view_show view=field or sparams. Other engines: the study tools (atomsim for structures and MEMS, electronsim for electronics, DFT for materials), the circuit tools (quantum light) and the film tools (the chip in 3-D with light travelling through it); engines_list says which are installed. guide gives the working instructions of each: read `gamma` first, and the engine's before writing its files. Lengths are in um. checkpoint_create saves a point to come back to.";
+
+/// Tools that only read: a client may run them without asking the person.
+const READ_ONLY: &[&str] = &[
+    "projects_list",
+    "guide",
+    "examples_list",
+    "project_info",
+    "layout_summary",
+    "layout_query",
+    "layout_pick",
+    "layout_measure",
+    "stack_get",
+    "sim_list",
+    "sim_setup",
+    "job_status",
+    "results",
+    "check",
+    "view_render",
+    "selection_get",
+    "checkpoint_list",
+    "checkpoint_diff",
+    "remotes_list",
+    "engines_list",
+    "study_list",
+    "study_view",
+    "study_results",
+    "study_field",
+    "film_list",
+    "film_status",
+    "film_view",
+    "pdk_list",
+    "pdk_cells",
+    "pdk_cell",
+    "circuit_list",
+    "circuit_view",
+    "circuit_results",
+    "file_list",
+    "file_read",
+];
+
+/// Tools that act on no project (the others take an optional `project`).
+const NO_PROJECT: &[&str] = &[
+    "projects_list",
+    "project_open",
+    "project_new",
+    "guide",
+    "examples_list",
+    "example_open",
+    "project_import",
+    "remotes_list",
+    "job_status",
+    "job_cancel",
+];
+
+/// The views view_render (and view_show) answer with a picture.
+const PICTURES: &[&str] = &[
+    "layout", "3d", "setup", "field", "live", "spectrum", "sparams", "decay", "time",
+];
 
 struct Tool {
     name: &'static str,
@@ -34,6 +99,32 @@ fn tools() -> Vec<Tool> {
     let n = |d: &str| json!({"type": "number", "description": d});
     let b = |d: &str| json!({"type": "boolean", "description": d});
     vec![
+        Tool {
+            name: "projects_list",
+            description: "The gamma projects on this machine: the ones open now, the ones in gamma's projects folder (name, description, folder), recent ones elsewhere, and the one this session works in. Start here when no project is open.",
+            schema: obj(json!({}), &[]),
+        },
+        Tool {
+            name: "project_open",
+            description: "Open a project by its name (as projects_list gives it) or its folder and work in it from now on: the other tools then act on it. It comes up in the person's gamma window too unless show is false. Returns its overview (as project_info).",
+            schema: obj(
+                json!({"project": s("project name or folder"), "show": b("bring it up in the person's window (default true)")}),
+                &["project"],
+            ),
+        },
+        Tool {
+            name: "project_new",
+            description: "Create an empty project and work in it from now on: gamma.toml, a layer stack (stack.toml, 220 nm silicon on insulator) and folders for the layout, simulations, circuits and studies. It goes in gamma's projects folder unless `folder` names another place. Read guide topic=gamma for what to write next.",
+            schema: obj(
+                json!({"name": s("project name"), "folder": s("the new project's folder (default: one named after it in the projects folder)"), "show": b("bring it up in the person's window (default true)")}),
+                &["name"],
+            ),
+        },
+        Tool {
+            name: "guide",
+            description: "gamma's working instructions for agents, by topic: gamma (the project format and the way of working: read it first), gdsfactory-pic (layout generators and netlists), lightsim-fdtd (simulation scripts), lightsim-quantum (circuits of quantum light), atomsim (structures and MEMS), electronsim (electronic circuits), dft (materials), pic4d (films). Without a topic: the list.",
+            schema: obj(json!({"topic": s("one of the topics")}), &[]),
+        },
         Tool {
             name: "examples_list",
             description: "List bundled examples with their descriptions, picture URLs and installed engines.",
@@ -181,6 +272,38 @@ fn tools() -> Vec<Tool> {
             schema: obj(
                 json!({"view": s("layout | 3d | setup | field | live | spectrum | sparams | decay | time"), "sim": s("simulation name"), "run": s("run id (default: the latest)"), "monitor": s("monitor name"), "quantity": s("field quantity, e.g. |E|2, Ey (default |E|2)"), "f": n("frequency index"), "axis": n("0, 1, 2"), "coord": n("m"), "preview": b("the coarse preview variant"), "job": s("job id (view live)"), "highlight": s("references to highlight, separated by ;"), "window": s("x0,y0,x1,y1 in um"), "theme": s("dark | light"), "width": n("px"), "height": n("px")}),
                 &["view"],
+            ),
+        },
+        Tool {
+            name: "view_show",
+            description: "Show a view of the project in the person's gamma window: the window changes to it (to this project too, and a window opens if none is), and you get the same picture back. Views with a picture: layout (highlight, window), 3d, setup (sim), field, spectrum, sparams, decay, time (sim, run, monitor), live (job). Pages of the window without one: results, circuit, study, film (name picks which), pdk, history, notes. Use it whenever the person should look at something; view_render only renders for you.",
+            schema: obj(
+                json!({"view": s("layout | 3d | setup | field | live | spectrum | sparams | decay | time | results | circuit | study | film | pdk | history | notes"), "sim": s("simulation name"), "run": s("run id (default: the latest)"), "monitor": s("monitor name"), "quantity": s("field quantity, e.g. |E|2, Ey (default |E|2)"), "f": n("frequency index"), "axis": n("0, 1, 2"), "coord": n("m"), "preview": b("the coarse preview variant"), "job": s("job id (view live)"), "name": s("the circuit, study or film to show"), "highlight": s("references to highlight, separated by ;"), "window": s("x0,y0,x1,y1 in um: the part of the layout to show"), "theme": s("dark | light (of the picture)"), "width": n("px (of the picture)"), "height": n("px (of the picture)")}),
+                &["view"],
+            ),
+        },
+        Tool {
+            name: "file_list",
+            description: "Files of the project with their sizes: gamma.toml, stack.toml, the layout generator and netlists, simulation scripts and specs, circuits, studies, films, notes. Results are left out unless `under` names their folder.",
+            schema: obj(
+                json!({"under": s("a folder inside the project, e.g. sims or results/splitter")}),
+                &[],
+            ),
+        },
+        Tool {
+            name: "file_read",
+            description: "Read a text file of the project (a script, a spec, gamma.toml, stack.toml, a netlist, a log), 400 lines at a time. For agents without file access of their own.",
+            schema: obj(
+                json!({"path": s("path inside the project"), "from": n("first line (default 1)"), "lines": n("how many lines (default 400)")}),
+                &["path"],
+            ),
+        },
+        Tool {
+            name: "file_write",
+            description: "Write a text file of the project: the whole file, or with `find` only that exact text (which must be in the file once) replaced by `content`. gamma then rebuilds what depends on the file and the person's views follow; call build to see the scripts' output.",
+            schema: obj(
+                json!({"path": s("path inside the project"), "content": s("the file's text, or the text that replaces `find`"), "find": s("exact text to replace, in the file once")}),
+                &["path", "content"],
             ),
         },
         Tool {
@@ -394,6 +517,22 @@ fn tools() -> Vec<Tool> {
     ]
 }
 
+/// The tools as `tools/list` gives them: every tool of a project also takes
+/// `project`, and tools that only read say so.
+fn listed() -> Vec<Value> {
+    tools()
+        .into_iter()
+        .map(|t| {
+            let mut schema = t.schema;
+            if !NO_PROJECT.contains(&t.name) {
+                schema["properties"]["project"] = json!({"type": "string", "description": "another project than the one this session works in: its name or folder"});
+            }
+            json!({"name": t.name, "description": t.description, "inputSchema": schema,
+                "annotations": {"readOnlyHint": READ_ONLY.contains(&t.name)}})
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tool_list_tests {
     /// Every tool the server answers is listed in tools/list, and the other way round.
@@ -429,14 +568,302 @@ fn jtext(v: &Value) -> Value {
     text(serde_json::to_string_pretty(v).unwrap_or_default())
 }
 
-struct Server {
+fn image(png: Vec<u8>) -> Value {
+    use base64::Engine;
+    json!({"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(png), "mimeType": "image/png"})
+}
+
+/// What a request to show something did, in words for the agent.
+fn window_note(shown: &Value) -> String {
+    match shown["window"].as_str() {
+        Some("open") => "The person's gamma window shows it now.".into(),
+        Some("started") => format!(
+            "gamma opened {} to show it to the person.",
+            shown["with"].as_str().unwrap_or("a window")
+        ),
+        _ => {
+            let mut t = format!(
+                "No gamma window shows it: {}.",
+                shown["reason"].as_str().unwrap_or("none is open")
+            );
+            if let Some(u) = shown["url"].as_str() {
+                t += &format!(" The person can open {u}");
+            } else if let Some(h) = shown["hint"].as_str() {
+                t += &format!(" For the person: {h}.");
+            }
+            t
+        }
+    }
+}
+
+/// The text of a skill without the heading lines its file starts with.
+fn instructions_of(skill: &str) -> &str {
+    skill
+        .strip_prefix("---")
+        .and_then(|rest| rest.split_once("\n---"))
+        .map(|(_, body)| body.trim_start())
+        .unwrap_or(skill)
+}
+
+/// A project as the hub describes it: its id and folder.
+fn id_and_root(v: &Value) -> Result<(String, PathBuf)> {
+    Ok((
+        v["id"].as_str().context("missing project id")?.to_string(),
+        PathBuf::from(v["root"].as_str().context("missing project root")?),
+    ))
+}
+
+/// One connection of an agent: the hub it talks to and the project it works in.
+pub struct Server {
     client: Client,
     project: Option<(String, PathBuf)>,
+    /// Name the agent in the event log after the client that connects.
+    name_after_client: bool,
 }
 
 impl Server {
+    pub fn new(client: Client, project: Option<(String, PathBuf)>) -> Server {
+        Server {
+            client,
+            project,
+            name_after_client: std::env::var_os("GAMMA_AGENT_SESSION").is_none(),
+        }
+    }
+
+    /// Answer one JSON-RPC message: the reply, or nothing for a notification
+    /// (and for a reply of the client's, which this server never asks for).
+    pub fn handle(&mut self, msg: &Value) -> Option<Value> {
+        let id = msg.get("id").cloned()?;
+        let method = msg.get("method").and_then(Value::as_str)?;
+        let result: Result<Value, (i64, String)> = match method {
+            "initialize" => {
+                let p = &msg["params"];
+                if self.name_after_client
+                    && let Some(n) = p["clientInfo"]["name"].as_str()
+                {
+                    let n: String = n
+                        .to_lowercase()
+                        .chars()
+                        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                        .take(24)
+                        .collect();
+                    let n = n.trim_matches('-');
+                    if !n.is_empty() {
+                        self.client.actor = format!("agent:{n}-{:04x}", rand::random::<u16>());
+                    }
+                }
+                let asked = p["protocolVersion"].as_str().unwrap_or(PROTOCOL);
+                Ok(json!({
+                    "protocolVersion": if PROTOCOLS.contains(&asked) { asked } else { PROTOCOL },
+                    "capabilities": {"tools": {"listChanged": false}},
+                    "serverInfo": {"name": "gamma", "title": "gamma", "version": gamma_core::VERSION},
+                    "instructions": INSTRUCTIONS
+                }))
+            }
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({"tools": listed()})),
+            "tools/call" => {
+                let name = msg["params"]["name"].as_str().unwrap_or("");
+                let args = msg["params"].get("arguments").cloned().unwrap_or(json!({}));
+                Ok(match self.call_again_if_the_hub_ended(name, &args) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        json!({"content": [{"type": "text", "text": format!("error: {e:#}")}], "isError": true})
+                    }
+                })
+            }
+            "resources/list" => Ok(json!({"resources": []})),
+            "resources/templates/list" => Ok(json!({"resourceTemplates": []})),
+            "prompts/list" => Ok(json!({"prompts": []})),
+            other => Err((-32601, format!("method not found: {other}"))),
+        };
+        Some(match result {
+            Ok(r) => json!({"jsonrpc": "2.0", "id": id, "result": r}),
+            Err((code, m)) => {
+                json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": m}})
+            }
+        })
+    }
+
+    /// A hub the desktop app started ends when it has been idle; `gamma mcp`
+    /// then starts one, opens its project there and makes the call again.
+    fn call_again_if_the_hub_ended(&mut self, name: &str, args: &Value) -> Result<Value> {
+        match self.call(name, args) {
+            Err(e) if self.client.reconnect().unwrap_or(false) => {
+                if let Some((_, root)) = self.project.clone() {
+                    self.project = Some((self.client.open(&root)?, root));
+                }
+                let _ = e;
+                self.call(name, args)
+            }
+            r => r,
+        }
+    }
+
+    /// The project `what` names: an open one, a folder, or a project of the
+    /// projects folder or a recent one by its name. It is opened in the hub.
+    fn resolve(&self, what: &str) -> Result<(String, PathBuf)> {
+        let hub = self.client.get("/api/hub")?;
+        let open = hub["projects"].as_array().cloned().unwrap_or_default();
+        if let Some(p) = open.iter().find(|p| p["id"] == what || p["root"] == what) {
+            return id_and_root(p);
+        }
+        if Path::new(what).is_absolute() {
+            return id_and_root(&self.client.post("/api/open", json!({"path": what}))?);
+        }
+        // by name: (name, folder) of every project the hub knows
+        let mut known: Vec<(String, String)> = vec![];
+        let mut add = |name: &Value, folder: &Value| {
+            if let Some(f) = folder.as_str()
+                && !known.iter().any(|(_, k)| k == f)
+            {
+                known.push((name.as_str().unwrap_or("").to_string(), f.to_string()));
+            }
+        };
+        for p in &open {
+            add(&p["name"], &p["root"]);
+        }
+        for p in hub["folder"]["projects"].as_array().into_iter().flatten() {
+            add(&p["name"], &p["path"]);
+        }
+        for r in hub["recent"].as_array().into_iter().flatten() {
+            add(&Value::Null, r);
+        }
+        let want = what.to_lowercase();
+        let folder_name = |f: &str| {
+            Path::new(f)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_lowercase())
+                .unwrap_or_default()
+        };
+        let mut found: Vec<&(String, String)> = known
+            .iter()
+            .filter(|(n, f)| n.to_lowercase() == want || folder_name(f) == want)
+            .collect();
+        if found.is_empty() {
+            found = known
+                .iter()
+                .filter(|(n, f)| n.to_lowercase().contains(&want) || folder_name(f).contains(&want))
+                .collect();
+        }
+        match found.as_slice() {
+            [one] => id_and_root(&self.client.post("/api/open", json!({"path": one.1}))?),
+            [] => bail!(
+                "no project is named {what}: projects_list gives the ones there are, and a folder opens by its full path"
+            ),
+            many => bail!(
+                "{what} fits several projects, name one by its folder: {}",
+                many.iter()
+                    .map(|(_, f)| f.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        }
+    }
+
+    /// Work in `v` (a project as the hub describes it) from now on; with
+    /// `show`, bring it up in the person's window. Returns what that did.
+    fn work_in(&mut self, v: &Value, show: bool) -> Result<String> {
+        let (id, root) = id_and_root(v)?;
+        let note = if show {
+            window_note(&self.client.post(&format!("/api/p/{id}/show"), json!({}))?)
+        } else {
+            String::new()
+        };
+        self.project = Some((id, root));
+        Ok(note)
+    }
+
+    /// What a tool that opens a project answers: what the window did, and the
+    /// project's overview (as project_info gives it).
+    fn overview(&mut self, note: &str) -> Result<Value> {
+        let info = self.call("project_info", &json!({}))?;
+        let info = info["content"][0]["text"].as_str().unwrap_or("");
+        Ok(text(format!("{note}\n\n{info}").trim().to_string()))
+    }
+
     fn call(&mut self, name: &str, args: &Value) -> Result<Value> {
+        let show = args["show"].as_bool().unwrap_or(true);
         match name {
+            "projects_list" => {
+                let hub = self.client.get("/api/hub")?;
+                let row = |p: &Value, folder: &str| json!({"name": p["name"], "description": p["description"], "folder": p[folder]});
+                let inside: Vec<Value> = hub["folder"]["projects"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|p| row(p, "path"))
+                    .collect();
+                let elsewhere: Vec<&Value> = hub["recent"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|r| !inside.iter().any(|p| p["folder"] == **r))
+                    .collect();
+                return Ok(jtext(&json!({
+                    "working_in": self.project.as_ref().map(|(_, root)| root),
+                    "open": hub["projects"].as_array().into_iter().flatten().map(|p| row(p, "root")).collect::<Vec<_>>(),
+                    "projects_folder": hub["folder"]["path"],
+                    "in_projects_folder": inside,
+                    "recent_elsewhere": elsewhere,
+                })));
+            }
+            "project_open" => {
+                let (id, _) = self.resolve(
+                    // (agents also call it name or folder)
+                    ["project", "name", "folder"]
+                        .iter()
+                        .find_map(|k| args[*k].as_str())
+                        .context("project required: its name or folder")?,
+                )?;
+                let v = self.client.get(&format!("/api/p/{id}"))?;
+                let note = self.work_in(&v, show)?;
+                return self.overview(&note);
+            }
+            "project_new" => {
+                let name = args["name"].as_str().context("name required")?;
+                let v = self
+                    .client
+                    .post("/api/init", json!({"name": name, "path": args["folder"]}))?;
+                let note = self.work_in(&v, show)?;
+                return Ok(text(format!("Created {} in {}. {note}\nIt has gamma.toml, stack.toml and empty layout, sims, circuits and studies folders: guide topic=gamma says what to write next.", v["name"].as_str().unwrap_or(name), v["root"].as_str().unwrap_or("")).replace(". \n", ".\n")));
+            }
+            "guide" => {
+                let skills = gamma_hub::agent::SKILLS;
+                return Ok(match args["topic"].as_str() {
+                    Some(t) => text(
+                        skills
+                            .iter()
+                            .find(|(n, _)| *n == t)
+                            .map(|(_, body)| instructions_of(body))
+                            .with_context(|| {
+                                format!(
+                                    "no guide named {t}: one of {}",
+                                    skills
+                                        .iter()
+                                        .map(|(n, _)| *n)
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
+                                )
+                            })?,
+                    ),
+                    None => text(
+                        skills
+                            .iter()
+                            .map(|(n, body)| {
+                                format!(
+                                    "{n}: {}",
+                                    body.lines()
+                                        .find_map(|l| l.strip_prefix("description:"))
+                                        .unwrap_or("")
+                                        .trim()
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n\n"),
+                    ),
+                });
+            }
             "examples_list" => return Ok(jtext(&self.client.get("/api/examples")?)),
             "example_open" => {
                 let name = args["name"].as_str().context("name required")?;
@@ -444,18 +871,48 @@ impl Server {
                     &format!("/api/examples/{}/open", enc_segment(name)),
                     json!({}),
                 )?;
-                self.project = Some((
-                    v["id"].as_str().context("missing project id")?.to_string(),
-                    PathBuf::from(v["root"].as_str().context("missing project root")?),
-                ));
-                return Ok(jtext(&v));
+                let note = self.work_in(&v, show)?;
+                return self.overview(&note);
+            }
+            "project_import" => {
+                let v = self.client.post("/api/import", json!({"path": args["file"].as_str().context("file required")?, "to": args["to"]}))?;
+                let note = self.work_in(&v, show)?;
+                return Ok(text(format!("{note}\n\n{}", serde_json::to_string_pretty(&json!({"root": v["root"], "id": v["id"], "name": v["name"], "imported": v["imported"]}))?).trim().to_string()));
+            }
+            "remotes_list" => return Ok(jtext(&self.client.get("/api/remotes")?)),
+            "job_status" => {
+                return Ok(jtext(&match args["job"].as_str() {
+                    Some(j) => self.client.get(&format!("/api/jobs/{}", enc(j)))?,
+                    None => self.client.get("/api/jobs")?,
+                }));
+            }
+            "job_cancel" => {
+                return Ok(jtext(&self.client.post(
+                    &format!(
+                        "/api/jobs/{}/cancel",
+                        enc(args["job"].as_str().context("job required")?)
+                    ),
+                    json!({}),
+                )?));
+            }
+            "engines_list" if self.project.is_none() && args["project"].is_null() => {
+                return Ok(jtext(&self.client.get("/api/engines")?));
             }
             _ => {}
         }
-        let (project, root) = self
-            .project
-            .as_ref()
-            .context("open an example with example_open or start gamma mcp in a project")?;
+        let named;
+        let (project, root) = match args["project"].as_str() {
+            Some(p) => {
+                named = self.resolve(p)?;
+                (&named.0, &named.1)
+            }
+            None => {
+                let (id, root) = self.project.as_ref().context(
+                    "no project is open in this session: call projects_list, then project_open (or example_open, project_new)",
+                )?;
+                (id, root)
+            }
+        };
         ProjectTools {
             client: &self.client,
             project,
@@ -506,6 +963,33 @@ impl ProjectTools<'_> {
             .and_then(|a| a.iter().find(|r| r["has_results"] == true))
             .and_then(|r| r["id"].as_str().map(|s| s.to_string()))
             .with_context(|| format!("simulation {sim} has no finished run yet"))
+    }
+
+    /// A view as a PNG picture.
+    fn picture(&self, view: &str, args: &Value) -> Result<Vec<u8>> {
+        self.client.get_bytes(&self.p(&format!(
+            "/render?view={}&{}",
+            enc(view),
+            q(
+                args,
+                &[
+                    "sim",
+                    "run",
+                    "monitor",
+                    "quantity",
+                    "f",
+                    "axis",
+                    "coord",
+                    "preview",
+                    "job",
+                    "highlight",
+                    "window",
+                    "theme",
+                    "width",
+                    "height"
+                ]
+            )
+        )))
     }
 
     fn netlist_edit(
@@ -613,11 +1097,6 @@ impl ProjectTools<'_> {
                     jtext(&job)
                 }
             }
-            "job_status" => match args["job"].as_str() {
-                Some(j) => jtext(&c.get(&format!("/api/jobs/{}", enc(j)))?),
-                None => jtext(&c.get("/api/jobs")?),
-            },
-            "job_cancel" => jtext(&c.post(&format!("/api/jobs/{}/cancel", enc(args["job"].as_str().context("job required")?)), json!({}))?),
             "results" => {
                 let sim = args["sim"].as_str().context("sim required")?;
                 let run = match args["run"].as_str() {
@@ -648,16 +1127,79 @@ impl ProjectTools<'_> {
             "check" => jtext(&c.get(&self.p("/check"))?),
             "view_render" => {
                 let view = args["view"].as_str().unwrap_or("layout");
-                let png = c.get_bytes(&self.p(&format!("/render?view={}&{}", enc(view), q(args, &["sim", "run", "monitor", "quantity", "f", "axis", "coord", "preview", "job", "highlight", "window", "theme", "width", "height"]))))?;
-                use base64::Engine;
-                json!({"content": [{"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(png), "mimeType": "image/png"}]})
+                json!({"content": [image(self.picture(view, args)?)]})
+            }
+            "view_show" => {
+                let view = args["view"].as_str().unwrap_or("layout");
+                let mut what = args.clone();
+                if let Some(o) = what.as_object_mut() {
+                    for k in ["project", "theme", "width", "height"] {
+                        o.remove(k);
+                    }
+                }
+                let shown = c.post(&self.p("/show"), what)?;
+                let mut content = vec![json!({"type": "text", "text": window_note(&shown)})];
+                if PICTURES.contains(&view) {
+                    // the window shows it either way: a picture that cannot be made is said, not an error
+                    match self.picture(view, args) {
+                        Ok(png) => content.push(image(png)),
+                        Err(e) => content.push(json!({"type": "text", "text": format!("No picture of it for you: {e:#}")})),
+                    }
+                }
+                json!({"content": content})
+            }
+            "file_list" => {
+                let under = args["under"].as_str().map(|u| u.trim_matches('/').to_string()).filter(|u| !u.is_empty());
+                let files = c.get(&self.p("/files"))?;
+                let rows: Vec<String> = files.as_array().into_iter().flatten()
+                    .filter(|f| f["dir"] != true)
+                    .filter_map(|f| Some((f["path"].as_str()?.replace('\\', "/"), f["size"].as_u64().unwrap_or(0))))
+                    .filter(|(p, _)| match &under {
+                        Some(u) => p.strip_prefix(u.as_str()).is_some_and(|rest| rest.starts_with('/')),
+                        None => !p.starts_with("results/"),
+                    })
+                    .map(|(p, size)| format!("{p}  {size}"))
+                    .collect();
+                text(if rows.is_empty() { "no files".to_string() } else { format!("{}\n(path  bytes)", rows.join("\n")) })
+            }
+            "file_read" => {
+                let path = args["path"].as_str().context("path required")?;
+                let all = c.get_text(&self.p(&format!("/file?path={}", enc(path))))?;
+                let from = args["from"].as_u64().unwrap_or(1).max(1) as usize;
+                let count = args["lines"].as_u64().unwrap_or(400).clamp(1, 5000) as usize;
+                let total = all.lines().count();
+                let part: Vec<&str> = all.lines().skip(from - 1).take(count).collect();
+                let last = from - 1 + part.len();
+                text(if from > 1 || last < total {
+                    format!("{}\n(lines {from} to {last} of {total} of {path})", part.join("\n"))
+                } else {
+                    all
+                })
+            }
+            "file_write" => {
+                let path = args["path"].as_str().context("path required")?;
+                let content = args["content"].as_str().context("content required")?;
+                let url = self.p(&format!("/file?path={}", enc(path)));
+                let new = match args["find"].as_str().filter(|f| !f.is_empty()) {
+                    Some(find) => {
+                        let old = c.get_text(&url)?;
+                        match old.matches(find).count() {
+                            1 => old.replacen(find, content, 1),
+                            0 => bail!("the text to replace is not in {path}"),
+                            n => bail!("the text to replace is in {path} {n} times: give more of it"),
+                        }
+                    }
+                    None => content.to_string(),
+                };
+                let bytes = new.len();
+                c.put_bytes(&url, new.into_bytes())?;
+                text(format!("wrote {path} ({bytes} bytes)"))
             }
             "selection_get" => jtext(&c.get(&self.p("/selection"))?),
             "checkpoint_create" => jtext(&c.post(&self.p("/checkpoints"), json!({"message": args["message"].as_str().unwrap_or("Checkpoint")}))?),
             "checkpoint_list" => jtext(&c.get(&self.p("/checkpoints"))?),
             "checkpoint_diff" => jtext(&c.get(&self.p(&format!("/checkpoints/diff?{}", q(args, &["a", "b"]))))?),
             "comment_add" => jtext(&c.post(&self.p("/comments"), json!({"text": args["text"], "object": args["object"], "checkpoint": args["checkpoint"]}))?),
-            "remotes_list" => jtext(&c.get("/api/remotes")?),
             "engines_list" => jtext(&c.get(&format!("/api/engines?project={}", self.project))?),
             "study_list" => jtext(&c.get(&self.p("/studies"))?),
             "study_view" => jtext(&c.get(&self.p(&format!("/studies/{}", enc(args["name"].as_str().context("name required")?))))?),
@@ -726,9 +1268,7 @@ impl ProjectTools<'_> {
                 if let Some(r) = args["run"].as_str() {
                     qs.push(format!("run={}", enc(r)));
                 }
-                let png = c.get_bytes(&self.p(&format!("/films/{}/frame?{}", enc(name), qs.join("&"))))?;
-                use base64::Engine;
-                json!({"content": [{"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(png), "mimeType": "image/png"}]})
+                json!({"content": [image(c.get_bytes(&self.p(&format!("/films/{}/frame?{}", enc(name), qs.join("&"))))?)]})
             }
             "circuit_list" => jtext(&c.get(&self.p("/circuits"))?),
             "pdk_list" => jtext(&c.get(&self.p("/pdks"))?),
@@ -751,11 +1291,7 @@ impl ProjectTools<'_> {
                 let base = format!("/pdks/{}/cells/{}", enc(m), enc(cell));
                 let v = c.get(&self.p(&format!("{base}?x=1{settings}")))?;
                 let png = c.get_bytes(&self.p(&format!("{base}/render?width=900&height=560{settings}")))?;
-                use base64::Engine;
-                json!({"content": [
-                    {"type": "text", "text": serde_json::to_string_pretty(&v)?},
-                    {"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(png), "mimeType": "image/png"}
-                ]})
+                json!({"content": [{"type": "text", "text": serde_json::to_string_pretty(&v)?}, image(png)]})
             }
             "pdk_show" => jtext(&c.post(&self.p("/pdks/show"), json!({"pdk": args["pdk"], "cell": args["cell"], "settings": args["settings"]}))?),
             "pdk_use" => jtext(&c.post(&self.p("/pdks/use"), json!({"pdk": args["pdk"], "stack": args["stack"].as_bool().unwrap_or(true)}))?),
@@ -766,10 +1302,6 @@ impl ProjectTools<'_> {
                     body["path"] = json!(p);
                 }
                 jtext(&c.post(&self.p("/export"), body)?)
-            }
-            "project_import" => {
-                let v = c.post("/api/import", json!({"path": args["file"].as_str().context("file required")?, "to": args["to"]}))?;
-                jtext(&json!({"root": v["root"], "id": v["id"], "name": v["name"], "imported": v["imported"]}))
             }
             "circuit_view" => jtext(&c.get(&self.p(&format!("/circuits/{}", enc(args["name"].as_str().context("name required")?))))?),
             "circuit_run" => jtext(&c.post(&self.p(&format!("/circuits/{}/run", enc(args["name"].as_str().context("name required")?))), json!({}))?),
@@ -795,7 +1327,7 @@ pub fn serve(project: Option<PathBuf>) -> Result<()> {
             Ok((client.open(&root)?, root))
         })
         .transpose()?;
-    let mut server = Server { client, project };
+    let mut server = Server::new(client, project);
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
     for line in stdin.lock().lines() {
@@ -803,52 +1335,16 @@ pub fn serve(project: Option<PathBuf>) -> Result<()> {
         if line.trim().is_empty() {
             continue;
         }
-        let Ok(msg) = serde_json::from_str::<Value>(&line) else {
-            writeln!(
-                out,
-                "{}",
-                json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "parse error"}})
-            )?;
-            out.flush()?;
-            continue;
-        };
-        let Some(id) = msg.get("id").cloned() else {
-            continue;
-        }; // notification
-        let method = msg["method"].as_str().unwrap_or("");
-        let result: Result<Value, (i64, String)> = match method {
-            "initialize" => Ok(json!({
-                "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL),
-                "capabilities": {"tools": {"listChanged": false}},
-                "serverInfo": {"name": "gamma", "version": gamma_core::VERSION},
-                "instructions": "gamma: tools for designing, simulating and testing photonic integrated circuits in the open project, with studies of their structures and MEMS (atomsim) their electronics (electronsim) and their materials (DFT). The person watches the viewers update as you work."
-            })),
-            "ping" => Ok(json!({})),
-            "tools/list" => Ok(
-                json!({"tools": tools().iter().map(|t| json!({"name": t.name, "description": t.description, "inputSchema": t.schema})).collect::<Vec<_>>()}),
+        let reply = match serde_json::from_str::<Value>(&line) {
+            Ok(msg) => server.handle(&msg),
+            Err(_) => Some(
+                json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "parse error"}}),
             ),
-            "tools/call" => {
-                let name = msg["params"]["name"].as_str().unwrap_or("");
-                let args = msg["params"].get("arguments").cloned().unwrap_or(json!({}));
-                match server.call(name, &args) {
-                    Ok(v) => Ok(v),
-                    Err(e) => Ok(
-                        json!({"content": [{"type": "text", "text": format!("error: {e:#}")}], "isError": true}),
-                    ),
-                }
-            }
-            "resources/list" => Ok(json!({"resources": []})),
-            "prompts/list" => Ok(json!({"prompts": []})),
-            other => Err((-32601, format!("method not found: {other}"))),
         };
-        let reply = match result {
-            Ok(r) => json!({"jsonrpc": "2.0", "id": id, "result": r}),
-            Err((code, m)) => {
-                json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": m}})
-            }
-        };
-        writeln!(out, "{reply}")?;
-        out.flush()?;
+        if let Some(reply) = reply {
+            writeln!(out, "{reply}")?;
+            out.flush()?;
+        }
     }
     Ok(())
 }
@@ -866,6 +1362,32 @@ mod tests {
         assert_eq!(names.len(), t.len());
         for x in &t {
             assert_eq!(x.schema["type"], "object", "{}", x.name);
+        }
+    }
+
+    #[test]
+    fn the_lists_of_tools_name_tools() {
+        let names: Vec<&str> = tools().iter().map(|t| t.name).collect();
+        for n in READ_ONLY.iter().chain(NO_PROJECT) {
+            assert!(names.contains(n), "{n}");
+        }
+        for t in listed() {
+            let name = t["name"].as_str().unwrap();
+            // (project_open's own `project` is the one it opens)
+            assert_eq!(
+                t["inputSchema"]["properties"]["project"].is_object(),
+                !NO_PROJECT.contains(&name) || name == "project_open",
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_guide_has_every_topic_its_description_names() {
+        let t = tools();
+        let d = t.iter().find(|t| t.name == "guide").unwrap().description;
+        for (name, _) in gamma_hub::agent::SKILLS {
+            assert!(d.contains(name), "{name}");
         }
     }
 }

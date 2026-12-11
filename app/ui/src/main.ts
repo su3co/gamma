@@ -54,12 +54,31 @@ async function boot() {
       if (p) { sessionStorage.setItem("gamma-project", p.root); location.replace(`${location.pathname}?project=${encodeURIComponent(p.root)}`); }
     })).catch(() => {});
   }
+  store.hubRun = String(info.pid);
   const q = new URLSearchParams(location.search);
-  const want = q.get("project") || sessionStorage.getItem("gamma-project") || localStorage.getItem("gamma-last-project");
+  // a project an agent asked to show just now comes before the one this window had last
+  const asked = await shownJustNow();
+  const want = q.get("project") || asked?.root || sessionStorage.getItem("gamma-project") || localStorage.getItem("gamma-last-project");
   let project = info.projects.find((p: any) => p.root === want) || null;
   if (!project && want) project = await store.hub.post("/api/open", { path: want }).catch(() => null);
   if (!project) { app.replaceChildren(startScreen(info)); markHealthy(); return; }
   await openProject(project, info);
+  if (asked?.project === project.id) store.show(asked);
+}
+
+/** What an agent asked the windows to show (the tools project_open and view_show), when it asked
+ * just now and this window has not gone there yet. `fromStart`: the start page asks, which also
+ * tells the hub that a window is waiting for one. */
+async function shownJustNow(fromStart = false): Promise<any> {
+  const s = await store.hub.get(`/api/show${fromStart ? "?window=1" : ""}`).catch(() => null);
+  if (!s?.request?.root || s.age_s > 30 || sessionStorage.getItem("gamma-shown") === `${store.hubRun}-${s.seq}`) return null;
+  return { ...s.request, seq: s.seq };
+}
+
+/** Change this window to another project (and to the view asked for, which the new page reads). */
+function goToProject(root: string) {
+  sessionStorage.setItem("gamma-project", root);
+  location.replace(`${location.pathname}?project=${encodeURIComponent(root)}`);
 }
 
 /** Import the project files the system opened gamma with; the last project imported, if any. */
@@ -137,6 +156,12 @@ function startScreen(info: any) {
     }
   }).catch((e: Error) => cards.replaceChildren(el("p", {}, e.message)));
   const page = el("div", { class: "empty-view start", style: { gridRow: "1 / -1" } });
+  // an agent that opens or shows a project brings this window to it
+  const follow = setInterval(async () => {
+    if (!page.isConnected) { clearInterval(follow); return; }
+    const asked = await shownJustNow(true);
+    if (asked && page.isConnected) { clearInterval(follow); goToProject(asked.root); }
+  }, 2000);
   page.addEventListener("dragover", (e) => e.preventDefault());
   page.addEventListener("drop", async (e) => {
     e.preventDefault();
@@ -187,8 +212,11 @@ async function openProject(project: any, hubInfo: any) {
   const menu = el("button", { class: "link menu-toggle", "aria-expanded": "false", "aria-controls": "project-actions" }, "Menu");
   const closeMenu = () => menu.setAttribute("aria-expanded", "false");
   menu.onclick = () => menu.setAttribute("aria-expanded", String(menu.getAttribute("aria-expanded") !== "true"));
+  const projectName = el("span", { class: "project-name" }, project.name);
+  // (the name can change under the window: gamma.toml is a file an agent or an editor writes)
+  store.on("info", () => { if (store.info?.name) projectName.textContent = store.info.name; });
   const header = el("header", { class: "top" },
-    el("div", { class: "name", title: project.root }, el("button", { class: "link app", title: "Open another project", onclick: switchProject }, "gamma"), el("span", { class: "project-name" }, project.name), importedChip(project)),
+    el("div", { class: "name", title: project.root }, el("button", { class: "link app", title: "Open another project", onclick: switchProject }, "gamma"), projectName, importedChip(project)),
     nav, el("div", { class: "spacer" }), picker, menu,
     el("div", { class: "links", id: "project-actions", onclick: closeMenu },
       el("button", { class: "link opt", onclick: () => palette(), title: "Commands (⌘K / Ctrl-K)" }, "Commands"),
@@ -247,6 +275,7 @@ async function openProject(project: any, hubInfo: any) {
     localStorage.setItem("gamma-tab", t);
   };
   store.on("open-view", () => showPane("view"));
+  store.on("window-project", (r) => { toast(`The agent shows ${r.name}`, "ok", 4000); goToProject(r.root); });
   store.on("tab", show);
   store.on("layout", () => { if (store.tab === "layout") show("layout"); });
   store.on("zoom-to", (b) => setTimeout(() => views.layout.zoomTo(b), 50));

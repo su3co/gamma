@@ -129,9 +129,12 @@ pub fn markdown() -> String {
     let tools = crate::mcp::tool_list();
     let _ = writeln!(
         out,
-        "## MCP tools\n\n`gamma mcp` serves {} tools to an agent over standard input and output \
-         (JSON-RPC, MCP). Each forwards to the hub, so the person sees the agent's actions as it \
-         makes them. Lengths are in µm unless a description says otherwise.\n",
+        "## MCP tools\n\ngamma serves {} tools to an agent: `gamma mcp` over standard input and \
+         output, and the hub over HTTP at `/mcp` (JSON-RPC, MCP). Each forwards to the hub, so the \
+         person sees the agent's actions as it makes them. A session works in one project \
+         (`project_open`, `example_open`, `project_new`, or the folder `gamma mcp` starts in); \
+         every tool that acts on a project also takes `project`, the name or folder of another \
+         one, for that call. Lengths are in µm unless a description says otherwise.\n",
         tools.len()
     );
     for (name, description, schema) in &tools {

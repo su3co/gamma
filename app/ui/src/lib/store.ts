@@ -8,6 +8,8 @@ export interface Selection { reference: string; description: string; bbox?: { mi
 
 class Store {
   hub!: Hub;
+  /** Which run of the hub this is (a request to show something is counted from its start). */
+  hubRun = "";
   project = "";
   info: any = null;
   layout: any = null;
@@ -70,9 +72,25 @@ class Store {
     localStorage.setItem("gamma-theme", t);
     this.emit("theme");
   }
+  /** Go to what an agent asked to show of this project: the view, its simulation and run, the part of the layout. */
+  show(r: any) {
+    if (r.seq) sessionStorage.setItem("gamma-shown", `${this.hubRun}-${r.seq}`);
+    if (r.sim && this.sims.find((s) => s.name === r.sim)) { this.sim = r.sim; this.emit("sim-selected"); }
+    if (r.tab === "results" && r.sim) {
+      const run = r.run ?? this.runs.find((x) => x.sim === r.sim && x.has_results)?.id;
+      if (run) this.emit("show-run", { sim: r.sim, run });
+    }
+    if (r.tab) this.setTab(r.tab);
+    const w = typeof r.window === "string" ? r.window.split(",").map(Number) : [];
+    if (r.tab === "layout" && w.length === 4 && w.every(Number.isFinite)) {
+      this.emit("zoom-to", { min: [Math.min(w[0], w[2]), Math.min(w[1], w[3])], max: [Math.max(w[0], w[2]), Math.max(w[1], w[3])] });
+    }
+  }
   handle(e: HubEvent) {
     this.emit("event", e);
     switch (e.kind) {
+      case "view.show": this.show(e.data); break;
+      case "window.project": this.emit("window-project", e.data); break;
       case "layout.changed": case "stack.changed": this.refreshLayout(); break;
       case "sim.changed": case "project.changed": this.refreshSims(); this.refreshInfo(); break;
       case "sim.queued": case "sim.done": this.refreshJobs(); this.refreshRuns(); break;

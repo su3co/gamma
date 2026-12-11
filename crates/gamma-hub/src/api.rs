@@ -110,7 +110,7 @@ async fn auth(State(hub): State<Hub>, req: Request, next: Next) -> Response {
         }
     }
     let path = req.uri().path();
-    if !path.starts_with("/api/") {
+    if !(path.starts_with("/api/") || path == "/mcp") {
         return next.run(req).await;
     }
     let ok_header = req
@@ -127,6 +127,7 @@ async fn auth(State(hub): State<Hub>, req: Request, next: Next) -> Response {
     if !(ok_header || ok_query) {
         return (
             StatusCode::UNAUTHORIZED,
+            [(header::WWW_AUTHENTICATE, "Bearer")],
             Json(json!({"error": "missing or wrong token"})),
         )
             .into_response();
@@ -135,7 +136,16 @@ async fn auth(State(hub): State<Hub>, req: Request, next: Next) -> Response {
 }
 
 pub fn router(hub: Hub) -> Router {
+    router_with(hub, Router::new())
+}
+
+/// The hub's routes and `extra` ones (the MCP endpoint, which the `gamma`
+/// program adds), behind the same checks of host, origin and token.
+pub fn router_with(hub: Hub, extra: Router<Hub>) -> Router {
     let api = Router::new()
+        .merge(extra)
+        .route("/api/show", get(show_get))
+        .route("/api/p/{id}/show", post(show_post))
         .route("/api/hub", get(hub_info))
         .route("/api/open", post(open))
         .route("/api/examples", get(examples_list))
@@ -254,6 +264,33 @@ pub fn router(hub: Hub) -> Router {
                 .allow_headers(tower_http::cors::Any)
                 .allow_methods(tower_http::cors::Any),
         )
+}
+
+/// What an agent last asked the windows to show (`window=1`: a window that
+/// shows no project asks, and will follow it).
+async fn show_get(State(hub): State<Hub>, Query(q): Q) -> Json<Value> {
+    Json(crate::show::current(&hub, q.contains_key("window")))
+}
+
+/// Put the project, and the view the body names, in front of the person.
+async fn show_post(
+    State(hub): State<Hub>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(request): Json<Value>,
+) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    if let Some(v) = request["view"].as_str()
+        && !crate::show::VIEWS.iter().any(|(n, _)| *n == v)
+    {
+        let known: Vec<&str> = crate::show::VIEWS.iter().map(|(n, _)| *n).collect();
+        return Err(bad(format!(
+            "unknown view {v}; one of {}",
+            known.join(", ")
+        )));
+    }
+    let actor = actor(&headers);
+    blocking(move || Ok(Json(crate::show::show(&hub, &ps, &actor, request)))).await
 }
 
 fn actor(h: &HeaderMap) -> String {
@@ -563,7 +600,10 @@ async fn export_download(
 
 #[derive(Deserialize)]
 struct InitReq {
-    path: String,
+    /// The new project's folder (default: a free folder named after the
+    /// project in the projects folder).
+    #[serde(default)]
+    path: Option<String>,
     name: Option<String>,
     /// Start from a plain GDS file (any design tool), with an optional stack and ports file.
     gds: Option<String>,
@@ -572,7 +612,13 @@ struct InitReq {
 }
 
 async fn init(State(hub): State<Hub>, Json(r): Json<InitReq>) -> R<Json<Value>> {
-    let root = std::path::PathBuf::from(&r.path);
+    let root = match (&r.path, &r.name) {
+        (Some(p), _) if !p.trim().is_empty() => std::path::PathBuf::from(p),
+        (_, Some(n)) if !n.trim().is_empty() => {
+            crate::archive::free_folder(&hub.config.lock().unwrap().projects_dir(), n)
+        }
+        _ => return Err(bad("a new project needs a name or a folder")),
+    };
     let root2 = root.clone();
     blocking(move || match &r.gds {
         Some(g) => {

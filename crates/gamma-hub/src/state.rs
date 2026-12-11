@@ -32,6 +32,26 @@ pub struct Inner {
     /// Host names besides loopback the hub answers to: a reverse proxy in front
     /// of it serves it there (and adds the token after its own login).
     pub public_hosts: std::sync::RwLock<Vec<String>>,
+    /// What an agent last asked the person's windows to show.
+    pub show: Mutex<Show>,
+    /// Seconds after `started` of the last request of an agent connected over
+    /// HTTP (`/mcp`): a hub that exits when idle is not idle while one works.
+    pub agent_seen: std::sync::atomic::AtomicU64,
+}
+
+/// A request to show a project, and a view of it, in the person's window.
+pub struct Show {
+    /// How many requests there have been (a window follows a new one).
+    pub seq: u64,
+    /// `project`, `root`, `name`, `view` and what the view shows.
+    pub request: Value,
+    pub at: std::time::Instant,
+    /// When a window that shows no project last asked for it (the start page
+    /// asks every two seconds): such a window follows the request by itself.
+    pub asked: Option<std::time::Instant>,
+    /// When the hub last opened a window itself: it takes a few seconds to
+    /// come up, and a second request in that time opens no second one.
+    pub opened: Option<std::time::Instant>,
 }
 
 #[derive(Clone)]
@@ -75,6 +95,14 @@ impl Hub {
             throughput: Mutex::new(tp),
             clients: std::sync::atomic::AtomicUsize::new(0),
             public_hosts: std::sync::RwLock::new(Vec::new()),
+            show: Mutex::new(Show {
+                seq: 0,
+                request: Value::Null,
+                at: std::time::Instant::now(),
+                asked: None,
+                opened: None,
+            }),
+            agent_seen: std::sync::atomic::AtomicU64::new(0),
         }))
     }
 
@@ -91,6 +119,29 @@ impl Hub {
         ps.log.push("hub", "project.opened", json!({"root": root}));
         remember_recent(&root);
         Ok(ps)
+    }
+
+    /// An agent connected over HTTP made a request now.
+    pub fn agent_seen_now(&self) {
+        self.agent_seen.store(
+            self.started.elapsed().as_secs().max(1),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
+    /// Is a window open on the start page (it asks every two seconds what to show)?
+    pub fn window_waiting(&self) -> bool {
+        self.show
+            .lock()
+            .unwrap()
+            .asked
+            .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(60))
+    }
+
+    /// Did an agent connected over HTTP make a request in the last `within`?
+    pub fn agent_recent(&self, within: std::time::Duration) -> bool {
+        let at = self.agent_seen.load(std::sync::atomic::Ordering::Relaxed);
+        at > 0 && self.started.elapsed().as_secs().saturating_sub(at) < within.as_secs()
     }
 
     pub fn project(&self, id: &str) -> Result<Arc<ProjectState>> {

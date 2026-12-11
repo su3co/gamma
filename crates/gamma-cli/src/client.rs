@@ -10,13 +10,21 @@ pub struct Client {
     pub info: HubInfo,
     http: reqwest::blocking::Client,
     pub actor: String,
+    /// This client may start a hub when the one it knew has ended.
+    starts_hub: bool,
 }
 
 impl Client {
     /// Connect to the running hub, starting one if needed.
     pub fn connect(actor: &str) -> Result<Client> {
         let exe = std::env::current_exe()?;
-        let info = gamma_hub::connect_or_spawn(&exe)?;
+        let mut c = Client::from_info(gamma_hub::connect_or_spawn(&exe)?, actor)?;
+        c.starts_hub = true;
+        Ok(c)
+    }
+
+    /// A client of the hub at `info` (the hub's own, for the tools it serves over HTTP).
+    pub fn from_info(info: HubInfo, actor: &str) -> Result<Client> {
         let http = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(3600))
             .build()?;
@@ -24,7 +32,35 @@ impl Client {
             info,
             http,
             actor: actor.into(),
+            starts_hub: false,
         })
+    }
+
+    /// The hub this client knew has ended (it exits when idle, or was updated):
+    /// find the one running now, or start one. False when this client cannot.
+    pub fn reconnect(&mut self) -> Result<bool> {
+        if !self.starts_hub || gamma_hub::discovery::alive(&self.info) {
+            return Ok(false);
+        }
+        self.info = gamma_hub::connect_or_spawn(&std::env::current_exe()?)?;
+        Ok(true)
+    }
+
+    pub fn get_text(&self, path: &str) -> Result<String> {
+        Ok(String::from_utf8_lossy(&self.get_bytes(path)?).into_owned())
+    }
+
+    /// Send `body` as it is (a file's contents).
+    pub fn put_bytes(&self, path: &str, body: Vec<u8>) -> Result<Value> {
+        let r = self
+            .http
+            .put(self.url(path))
+            .bearer_auth(&self.info.token)
+            .header("x-gamma-actor", &self.actor)
+            .body(body)
+            .send()
+            .context("talking to the hub")?;
+        Ok(Self::check(r)?.json()?)
     }
 
     fn url(&self, path: &str) -> String {
