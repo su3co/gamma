@@ -793,6 +793,7 @@ fn run_hub(
                     let busy = h2.jobs.active() > 0
                         || h2.agent_recent(Duration::from_secs(600))
                         || h2.window_waiting()
+                        || h2.terminals.live() > 0
                         || !h2.agents.sessions.lock().unwrap().is_empty()
                         || h2.clients.load(std::sync::atomic::Ordering::Relaxed) > 0;
                     if busy {

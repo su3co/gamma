@@ -52,6 +52,17 @@ question and the agent's options (allow once, always, reject) appear in the
 panel; gamma's own tools are allowed without asking, as they are for Claude
 Code.
 
+**The terminal in gamma's window.** *Terminal* in the header (Ctrl-`) opens
+your shell under the views, in the project folder: run any harness there
+and watch the views while you talk to it. The buttons in its header start
+the harnesses installed on this computer: Claude Code and Codex with
+gamma's tools attached by the command itself, the others as they are (they
+have gamma's tools once `gamma connect <name>` was run). `gamma mcp` started
+there works in the open project. The terminal keeps running when it is
+hidden or the window closes, and comes back with what it printed; *New*
+ends it and starts another. It is the hub that runs the shell, on a
+pseudo-terminal; a hub served to other devices (`--public-host`) runs none.
+
 **One project only.** `gamma agent setup claude` in a project folder writes
 its `.mcp.json` and installs gamma's skills into `.claude/skills/`;
 `gamma agent setup codex` prints the Codex configuration, and

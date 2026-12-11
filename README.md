@@ -272,6 +272,9 @@ what it shows (the agent sees the same picture), and the views follow its
 changes. Apps that connect to an address use the hub's HTTP endpoint
 (`gamma connect --http`).
 
+In the app, *Terminal* (Ctrl-`) opens your shell under the views in the
+project folder, with a button for each harness installed.
+
 Or use the conversation panel in the app, which runs the agent for you and
 checkpoints every turn: Claude Code, Codex, or an agent that speaks the
 Agent Client Protocol (omp, OpenCode, Gemini CLI, Goose, or one you name in

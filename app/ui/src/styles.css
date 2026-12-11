@@ -68,6 +68,14 @@ aside.right { border-right: 0; border-left: 1px solid var(--rule); display: grid
 /* (a grid item is as wide as its content by default: a wide control, such as a native menu on Windows, widened the panel past the window) */
 aside.right > * { min-width: 0; }
 section.view { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+/* the views, and under them the terminal dock when it is open */
+.center { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+.dock { display: grid; grid-template-rows: auto minmax(0, 1fr); height: clamp(180px, 42vh, 520px); min-width: 0; border-top: 1px solid var(--rule); background: var(--ground); }
+.dock[hidden] { display: none; }
+.dock-head { display: flex; align-items: center; gap: 14px; padding: 5px 12px; border-bottom: 1px solid var(--hair); font-size: 13px; white-space: nowrap; overflow: hidden; }
+.dock-head .grow { flex: 1; }
+.dock-run { display: flex; gap: 12px; overflow: hidden; }
+.dock-screen { min-width: 0; min-height: 0; padding: 4px 0 0 8px; overflow: hidden; }
 footer.status { display: flex; align-items: center; gap: 20px; padding: 0 14px; border-top: 1px solid var(--rule); font: 12px var(--mono); color: var(--ink-3); white-space: nowrap; overflow: hidden; }
 footer.status .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 footer.status .ok { color: var(--ok); } footer.status .warn { color: var(--warn); } footer.status .err { color: var(--err); }
@@ -278,6 +286,12 @@ canvas.fill[aria-label="Layout view"], canvas.fill[aria-label="3-D view"] { touc
   main.work { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
   main.work > *, aside.right > * { display: none; }
   #app[data-pane="objects"] aside.left,
+  #app[data-pane="view"] .center { display: grid; }
+  /* the dock's head on a narrow screen: the harness buttons take the room and scroll sideways */
+  .dock-head { gap: 12px; padding: 0 12px; }
+  .dock-head .small, .dock-head .grow { display: none; }
+  .dock-head button { min-height: 40px; }
+  .dock-run { flex: 1; overflow-x: auto; gap: 16px; scrollbar-width: none; }
   #app[data-pane="view"] section.view,
   #app[data-pane="inspector"] aside.right,
   #app[data-pane="inspector"] .inspector { display: block; }

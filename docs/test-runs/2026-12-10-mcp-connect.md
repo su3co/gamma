@@ -46,7 +46,7 @@ folder. Answer: "three ports: one input (o1) and two outputs (o2, o3)".
 
 ## The window following the agent
 
-`node tests/ui/agent-show.mjs` (31 checks, all pass; in CI from this
+`node tests/ui/agent-show.mjs` (36 checks, all pass; in CI from this
 revision): a headless Chromium window on the start page goes to the project
 an agent opens over `/mcp`, changes to the 3-D view on `view_show`, shows a
 renamed project's new name after `file_write`, changes to a project made
@@ -59,6 +59,18 @@ With no window at all, the hub starts the desktop app found next to the
 started once for two requests one second apart ("gamma opened the desktop
 app to show it to the person", then "a window (it is coming up)"). The real
 desktop app opening from this path was not run here.
+
+## The terminal in the window
+
+The same test opens *Terminal*, types a command before the connection is up
+and reads its output in the project folder, hides the dock (the shell keeps
+running), brings it back with Ctrl-` (what it printed is still there) and
+ends it. The Codex button's command (`codex -c "mcp_servers.gamma.command='...'"
+-c "mcp_servers.gamma.args=['mcp']"`) was checked with `codex mcp list`,
+which lists gamma with it and not without it; the Claude Code button passes
+the same configuration file form (`--mcp-config`) that the session above
+used. No harness was driven inside the dock. Linux only: the
+pseudo-terminal on Windows (ConPTY) and macOS was not run.
 
 ## Not covered
 

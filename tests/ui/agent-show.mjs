@@ -110,6 +110,25 @@ check("a tool acts on another project by its name", !back.error && back.images.l
 check("the window goes back to that project", await name("renamed by the agent") && await tab("layout"));
 const info2 = await tool("project_info");
 check("the session still works in the project it opened last", info2.text.includes("Second chip"));
+
+// --- the terminal under the views: the person's shell in the project folder --------
+const api = (p, o = {}) => fetch(base + p, { ...o, headers: { Authorization: `Bearer ${info.token}`, "Content-Type": "application/json" } }).then((r) => r.json());
+const wire = (await api("/api/hub")).projects.find((p) => p.root === project);
+const listing = await api(`/api/p/${wire.id}/terminals`);
+check("this hub runs terminals and lists the harnesses installed", listing.available === true && Array.isArray(listing.harnesses));
+await page.locator("header.top button", { hasText: "Terminal" }).click();
+await page.locator(".dock .xterm").waitFor({ timeout: 15000 });
+const prints = (text) => page.waitForFunction((t) => document.querySelector(".dock .xterm-rows")?.textContent?.includes(t), text, { timeout: 15000 }).then(() => true, () => false);
+await page.locator(".dock .xterm-helper-textarea").focus();
+await page.keyboard.type('echo "in:$(basename "$PWD"):$((6*7))"\n');
+check("the terminal runs a command in the project folder", await prints("in:wire:42"));
+await page.screenshot({ path: join(out, "window-with-terminal.png") });
+await page.locator(".dock button", { hasText: "Hide" }).click();
+const kept = (await api(`/api/p/${wire.id}/terminals`)).terminals.filter((t) => !t.exited);
+check("a hidden terminal keeps running", kept.length === 1 && await page.locator(".dock").isHidden());
+await page.keyboard.press("Control+`");
+check("it comes back with what it printed", await page.locator(".dock").isVisible() && await prints("in:wire:42"));
+check("ending a terminal", (await api(`/api/p/${wire.id}/terminals/${kept[0].id}`, { method: "DELETE" })).closed === kept[0].id);
 check("the window had no errors", errors.length === 0, errors.join("; "));
 
 // --- `gamma mcp` over standard input and output, started in the project folder -----

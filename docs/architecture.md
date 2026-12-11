@@ -101,6 +101,11 @@ a window on the start page find it (`GET /api/show`, which that page asks
 every two seconds), and opens the desktop app or the browser when no window
 is there.
 
+The window's terminal is a shell the hub runs on a pseudo-terminal in the
+project folder (`crates/gamma-hub/src/terminal.rs`, `portable-pty`), streamed
+over a WebSocket to xterm.js; it belongs to the hub, so it outlives the
+window. A hub with public host names refuses to start one.
+
 - **gamma hub** listens on `127.0.0.1` on a free port and writes its port,
   process id, version and a random access token to
   `<runtime dir>/gamma/hub.json` (mode 0600). A lock file makes it the only

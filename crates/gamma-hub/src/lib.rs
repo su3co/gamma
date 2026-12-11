@@ -23,6 +23,7 @@ pub mod projects;
 pub mod remote;
 pub mod show;
 pub mod state;
+pub mod terminal;
 pub mod views;
 pub mod watch;
 

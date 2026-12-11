@@ -145,6 +145,12 @@ pub fn router_with(hub: Hub, extra: Router<Hub>) -> Router {
     let api = Router::new()
         .merge(extra)
         .route("/api/show", get(show_get))
+        .route("/api/p/{id}/terminals", get(terminals).post(terminal_open))
+        .route(
+            "/api/p/{id}/terminals/{tid}",
+            axum::routing::delete(terminal_close),
+        )
+        .route("/api/p/{id}/terminals/{tid}/ws", get(terminal_ws))
         .route("/api/p/{id}/show", post(show_post))
         .route("/api/hub", get(hub_info))
         .route("/api/open", post(open))
@@ -291,6 +297,128 @@ async fn show_post(
     }
     let actor = actor(&headers);
     blocking(move || Ok(Json(crate::show::show(&hub, &ps, &actor, request)))).await
+}
+
+/// The project's terminals, whether this hub runs any, and the agent
+/// harnesses installed here with the command that starts each.
+async fn terminals(State(hub): State<Hub>, Path(id): Path<String>) -> R<Json<Value>> {
+    proj(&hub, &id)?;
+    let why = crate::terminal::unavailable(&hub);
+    let h = hub.clone();
+    let harnesses = blocking(move || Ok(crate::terminal::harnesses(&h))).await?;
+    Ok(Json(json!({
+        "available": why.is_none(),
+        "reason": why,
+        "terminals": hub.terminals.list(&id),
+        "harnesses": harnesses,
+    })))
+}
+
+#[derive(Deserialize)]
+struct TerminalReq {
+    #[serde(default)]
+    cols: Option<u16>,
+    #[serde(default)]
+    rows: Option<u16>,
+    /// A command to type into the new terminal.
+    #[serde(default)]
+    run: Option<String>,
+}
+
+async fn terminal_open(
+    State(hub): State<Hub>,
+    Path(id): Path<String>,
+    Json(r): Json<TerminalReq>,
+) -> R<Json<Value>> {
+    let ps = proj(&hub, &id)?;
+    if let Some(why) = crate::terminal::unavailable(&hub) {
+        return Err(ApiError(StatusCode::FORBIDDEN, why.into()));
+    }
+    let root = ps.root();
+    blocking(move || {
+        let t = hub.terminals.open(
+            &hub,
+            &id,
+            &root,
+            r.cols.unwrap_or(100),
+            r.rows.unwrap_or(30),
+            r.run.as_deref(),
+        )?;
+        Ok(Json(json!({"id": t.id, "title": t.title})))
+    })
+    .await
+}
+
+async fn terminal_close(
+    State(hub): State<Hub>,
+    Path((id, tid)): Path<(String, String)>,
+) -> R<Json<Value>> {
+    blocking(move || {
+        hub.terminals.close(&id, &tid)?;
+        Ok(Json(json!({"closed": tid})))
+    })
+    .await
+}
+
+/// A terminal's stream: what it prints as binary messages (first what it
+/// printed last), `{"exited": true}` when its shell has ended; what is typed
+/// comes as binary messages and a new size as `{"resize": [cols, rows]}`.
+async fn terminal_ws(
+    State(hub): State<Hub>,
+    Path((id, tid)): Path<(String, String)>,
+    ws: WebSocketUpgrade,
+) -> R<Response> {
+    if let Some(why) = crate::terminal::unavailable(&hub) {
+        return Err(ApiError(StatusCode::FORBIDDEN, why.into()));
+    }
+    let t = hub
+        .terminals
+        .get(&id, &tid)
+        .map_err(|e| ApiError(StatusCode::NOT_FOUND, format!("{e:#}")))?;
+    Ok(ws.on_upgrade(move |sock| terminal_loop(sock, t)))
+}
+
+async fn terminal_loop(mut sock: WebSocket, t: Arc<crate::terminal::Terminal>) {
+    const ENDED: &str = r#"{"exited":true}"#;
+    let (recent, mut rx) = t.attach();
+    if !recent.is_empty() && sock.send(Message::Binary(recent.into())).await.is_err() {
+        return;
+    }
+    if t.exited() && sock.send(Message::Text(ENDED.into())).await.is_err() {
+        return;
+    }
+    loop {
+        tokio::select! {
+            out = rx.recv() => {
+                let sent = match out {
+                    Ok(b) if b.is_empty() => sock.send(Message::Text(ENDED.into())).await,
+                    Ok(b) => sock.send(Message::Binary(b.to_vec().into())).await,
+                    // this window fell behind: clear it and show what was printed last
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        let (recent, again) = t.attach();
+                        rx = again;
+                        let mut all = b"\x1bc".to_vec();
+                        all.extend(recent);
+                        sock.send(Message::Binary(all.into())).await
+                    }
+                    Err(_) => return,
+                };
+                if sent.is_err() { return; }
+            }
+            m = sock.recv() => match m {
+                Some(Ok(Message::Binary(b))) => t.write(b.to_vec()),
+                Some(Ok(Message::Text(s))) => {
+                    if let Ok(v) = serde_json::from_str::<Value>(s.as_str())
+                        && let (Some(c), Some(r)) = (v["resize"][0].as_u64(), v["resize"][1].as_u64())
+                    {
+                        t.resize(c.min(600) as u16, r.min(400) as u16);
+                    }
+                }
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                _ => {}
+            }
+        }
+    }
 }
 
 fn actor(h: &HeaderMap) -> String {

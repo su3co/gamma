@@ -19,6 +19,7 @@ import { NotesView } from "./views/notes";
 import { Tree } from "./panels/tree";
 import { Inspector } from "./panels/inspector";
 import { AgentPanel } from "./panels/agent";
+import { TerminalDock } from "./panels/terminal";
 import { openSettings, startupUpdateCheck, markHealthy } from "./settings";
 
 const TABS: [Tab, string][] = [["layout", "Layout"], ["3d", "3-D"], ["setup", "Set-up"], ["run", "Run"], ["results", "Results"], ["circuit", "Circuit"], ["studies", "Studies"], ["films", "Films"], ["pdks", "PDKs"], ["history", "History"], ["notes", "Notes"]];
@@ -215,11 +216,17 @@ async function openProject(project: any, hubInfo: any) {
   const projectName = el("span", { class: "project-name" }, project.name);
   // (the name can change under the window: gamma.toml is a file an agent or an editor writes)
   store.on("info", () => { if (store.info?.name) projectName.textContent = store.info.name; });
+  // the terminal under the views (a hub served to other devices has none: the link stays hidden)
+  const dock = new TerminalDock();
+  const terminalLink = el("button", { class: "link opt", hidden: "", title: "A terminal in the project folder (Ctrl-`)", onclick: () => dock.toggle() }, "Terminal");
+  dock.available().then((yes) => terminalLink.toggleAttribute("hidden", !yes));
+  store.on("toggle-terminal", () => { if (!terminalLink.hasAttribute("hidden")) dock.toggle(); });
   const header = el("header", { class: "top" },
     el("div", { class: "name", title: project.root }, el("button", { class: "link app", title: "Open another project", onclick: switchProject }, "gamma"), projectName, importedChip(project)),
     nav, el("div", { class: "spacer" }), picker, menu,
     el("div", { class: "links", id: "project-actions", onclick: closeMenu },
       el("button", { class: "link opt", onclick: () => palette(), title: "Commands (⌘K / Ctrl-K)" }, "Commands"),
+      terminalLink,
       el("button", { class: "link", onclick: runChecks }, "Check"),
       themeBtn,
       el("button", { class: "link", onclick: () => openSettings(hubInfo) }, "Settings")));
@@ -252,7 +259,7 @@ async function openProject(project: any, hubInfo: any) {
   const status = el("footer", { class: "status" });
   const conn = el("span", {}, "●"), cursor = el("span", {}), msg = el("span", { class: "grow" }), job = el("span", {});
   status.append(conn, msg, job, cursor, el("span", {}, `gamma ${hubInfo.version}`));
-  app.replaceChildren(header, el("main", { class: "work" }, el("aside", { class: "left" }, tree.root), view, el("aside", { class: "right" }, inspector.root, agent.root)), status, bar);
+  app.replaceChildren(header, el("main", { class: "work" }, el("aside", { class: "left" }, tree.root), el("div", { class: "center" }, view, dock.root), el("aside", { class: "right" }, inspector.root, agent.root)), status, bar);
   showPane("view");
 
   const views = { layout: new LayoutView(), "3d": new View3D(), setup: new SetupView(), run: new RunView(), results: new ResultsView(), circuit: new CircuitView(), studies: new StudiesView(), films: new FilmsView(), pdks: new PdksView(), history: new HistoryView(), notes: new NotesView() };
@@ -297,6 +304,9 @@ async function openProject(project: any, hubInfo: any) {
   store.setTab(TABS.find(([t]) => t === t0) ? t0 : "layout");
   window.addEventListener("keydown", (e) => {
     const typing = (e.target as HTMLElement).matches("input, textarea, select");
+    if (e.ctrlKey && e.key === "`") { e.preventDefault(); store.emit("toggle-terminal"); return; }
+    // (in the terminal, Ctrl-K and the other keys belong to the shell)
+    if ((e.target as HTMLElement).closest(".dock")) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); palette(); return; }
     if (typing) return;
     // 1 to 9, then 0 for the tenth view
@@ -328,6 +338,7 @@ function palette() {
     ["Create checkpoint", "", () => store.hub.post(store.p("/checkpoints"), { message: "Checkpoint" }).then(() => toast("Checkpoint created", "ok", 2500))],
     ["Toggle theme", "", () => store.setTheme(store.theme === "dark" ? "light" : "dark")],
     ["Ask the agent", "/", () => store.emit("focus-agent")],
+    ["Terminal", "Ctrl-`", () => store.emit("toggle-terminal")],
     ["Clear selection", "Esc", () => store.select(null)],
     ["Settings", "", () => openSettings(null)],
     ["Open another project", "", switchProject],

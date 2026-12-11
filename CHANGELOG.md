@@ -19,6 +19,10 @@ section is copied into the update feed and the release notes.
 - Agents without file access (chat apps) read and change a project with
   `file_list`, `file_read` and `file_write`, and read gamma's working
   instructions with `guide`. Tools that only read are marked read-only.
+- A terminal in the window: *Terminal* (Ctrl-`) opens your shell under the
+  views, in the project folder, with a button for each agent harness
+  installed (Claude Code and Codex start with gamma's tools attached). It
+  keeps running while hidden. A gamma served to other devices has none.
 - The window's title follows a project that is renamed while it is open.
 - DFT studies on NVIDIA GPUs: `packaging/qe-gpu` builds Quantum ESPRESSO
   with every program a study runs (NVIDIA's image has only `pw.x` and

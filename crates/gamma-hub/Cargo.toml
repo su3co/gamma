@@ -39,6 +39,7 @@ hex.workspace = true
 crc32fast.workspace = true
 tempfile.workspace = true
 zip.workspace = true
+portable-pty.workspace = true
 
 [dev-dependencies]
 reqwest.workspace = true

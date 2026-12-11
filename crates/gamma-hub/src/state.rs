@@ -15,6 +15,7 @@ pub struct Inner {
     pub projects: Mutex<HashMap<String, Arc<ProjectState>>>,
     pub jobs: Arc<Jobs>,
     pub films: Arc<crate::films::FilmJobs>,
+    pub terminals: Arc<crate::terminal::Terminals>,
     pub pdks: Arc<crate::pdk::Pdks>,
     pub config: Mutex<UserConfig>,
     /// The `gamma` program used to start workers (this program by default).
@@ -84,6 +85,7 @@ impl Hub {
             projects: Mutex::new(HashMap::new()),
             jobs: Arc::new(Jobs::default()),
             films: Arc::new(crate::films::FilmJobs::default()),
+            terminals: Arc::new(crate::terminal::Terminals::default()),
             pdks: Arc::new(crate::pdk::Pdks::default()),
             config: Mutex::new(UserConfig::load()),
             worker,
