@@ -163,9 +163,6 @@ pub fn render(
                 Some(r) => r.clone(),
                 None => latest_run(ps, sim_name)?,
             };
-            let monitor = p
-                .get("monitor")
-                .context("field view needs monitor=<name>")?;
             let q = p.get("quantity").map(|s| s.as_str()).unwrap_or("|E|2");
             let fi = num(p, "f", 0.0) as usize;
             let spec = ps.run_spec(sim_name, &run)?;
@@ -173,6 +170,7 @@ pub fn render(
                 &ps.run_dir(sim_name, &run)?.join("results.json"),
                 &spec,
             )?;
+            let monitor = &the_monitor(&l, p.get("monitor"), "field", "field_map")?;
             let fm = gamma_sim::results::field_map(&l, monitor, q, fi)?;
             let names = ["x", "y", "z"];
             let kind = if q.starts_with('|') || q.starts_with("abs") {
@@ -266,9 +264,7 @@ pub fn render(
                     .0)
                 }
                 "spectrum" => {
-                    let monitor = p
-                        .get("monitor")
-                        .context("spectrum view needs monitor=<name>")?;
+                    let monitor = &the_monitor(&l, p.get("monitor"), "spectrum", "spectrum")?;
                     let s = gamma_sim::results::spectrum(&l, monitor)?;
                     let x: Vec<f64> = s.wavelengths.iter().map(|w| w * 1e9).collect();
                     let lines: Vec<Line> = s
@@ -351,6 +347,40 @@ pub fn render(
         }
         other => bail!(
             "unknown view '{other}': layout, 3d, setup, field, live, spectrum, sparams, decay, time"
+        ),
+    }
+}
+
+/// The monitor a view draws: the one named, or the only one of the run that
+/// records what the view needs. With several, the error names them, so that
+/// whoever asked (an agent as much as a person) can ask again.
+fn the_monitor(
+    l: &gamma_sim::results::Loaded,
+    named: Option<&String>,
+    view: &str,
+    draws: &str,
+) -> Result<String> {
+    if let Some(m) = named {
+        return Ok(m.clone());
+    }
+    let all = gamma_sim::results::overview(l)?.monitors;
+    let fit: Vec<&str> = all
+        .iter()
+        .filter(|m| m.views.contains(&draws))
+        .map(|m| m.name.as_str())
+        .collect();
+    match fit.as_slice() {
+        [one] => Ok(one.to_string()),
+        [] => bail!(
+            "{view} view: no monitor of this run records it (its monitors: {})",
+            all.iter()
+                .map(|m| format!("{} ({})", m.name, m.ty))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        several => bail!(
+            "{view} view needs monitor=<name>: one of {}",
+            several.join(", ")
         ),
     }
 }

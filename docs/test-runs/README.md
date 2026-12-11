@@ -20,3 +20,4 @@ lightsim's published history.
 | 2026-12-07 | Windows 11: installer, command line, desktop app (runs, studies), update and rollback from the window and in CI | [windows](2026-12-07-windows.md) |
 | 2026-12-07 | Quantum ESPRESSO on an RTX PRO 6000 from `packaging/qe-gpu`: the silicon DFT study against the CPU, a 64-atom SCF | [dft-gpu](2026-12-07-dft-gpu.md) |
 | 2026-12-10 | Claude Code and OpenCode connected from outside the window: MCP over standard input and output and over HTTP, pictures, the window following the agent | [mcp-connect](2026-12-10-mcp-connect.md) |
+| 2026-12-11 | An agent over MCP changes the MMI example, builds and simulates it again in one session; what it ran into | [agent-loop](2026-12-11-agent-loop.md) |

@@ -96,6 +96,11 @@ check("file_write replaces a text found once", !wrote.error && readFileSync(join
 check("the window follows the change", await name("renamed by the agent"));
 const twice = await tool("file_write", { path: "gamma.toml", find: "name = ", content: "x" });
 check("a text found several times is not replaced", twice.error && twice.text.includes("times"), twice.text);
+const invalid = await tool("file_write", { path: "gamma.toml", find: "[project]", content: "[projekt]" });
+check("a project file that would not be a project is refused and not written", invalid.error && invalid.text.includes("not written") && readFileSync(join(project, "gamma.toml"), "utf8").includes("[project]"), invalid.text);
+const edited = await tool("file_write", { path: "gamma.toml", find: "A silicon wire in oxide", content: "Described again by the agent: a silicon wire in oxide" });
+const atOnce = await tool("project_info");
+check("a written project file is the project at once, for the next tool", !edited.error && atOnce.text.includes("Described again by the agent"), atOnce.text.slice(0, 300));
 const outside = await tool("file_write", { path: "../outside.txt", content: "x" });
 check("a path outside the project is refused", outside.error && !existsSync(join(work, "outside.txt")), outside.text);
 

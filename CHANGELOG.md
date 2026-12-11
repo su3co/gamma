@@ -28,6 +28,12 @@ section is copied into the update feed and the release notes.
   with every program a study runs (NVIDIA's image has only `pw.x` and
   `cp.x`). Point `GAMMA_QE_PREFIX` at the image; the silicon example
   gives the same results as on the CPU.
+- Changing a design from an agent, in one go: `gamma.toml` written through
+  the hub is the project for the very next tool (and one that would not be a
+  project is refused), a field or spectrum view draws the run's only
+  monitor without being told its name, and a script that stops for a
+  missing Python package says which Python the project uses and how to
+  give it the package.
 
 ## [0.2.1] - 2026-12-07
 

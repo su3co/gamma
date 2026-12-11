@@ -938,12 +938,33 @@ async fn file_put(
     let ps = proj(&hub, &id)?;
     let rel = q.get("path").ok_or_else(|| bad("path required"))?.clone();
     let p = ps.safe_path(&rel)?;
+    // The project file is read back at once: whoever wrote it (an agent, most
+    // often) builds or simulates next, before the watcher has seen the change.
+    // One that would not be a project is refused and nothing is written.
+    let manifest = p == ps.root().join(gamma_core::project::MANIFEST);
+    if manifest {
+        let text = std::str::from_utf8(&body).map_err(|_| bad("gamma.toml is text"))?;
+        toml::from_str::<gamma_core::project::Manifest>(text)
+            .map_err(anyhow::Error::from)
+            .and_then(|m| m.validate())
+            .map_err(|e| {
+                bad(format!(
+                    "gamma.toml was not written, it would not be a project: {e:#}"
+                ))
+            })?;
+    }
     gamma_core::fsutil::atomic_write(&p, &body)?;
     ps.log.push(
         &actor(&headers),
         "file.written",
         json!({"path": rel, "bytes": body.len()}),
     );
+    if manifest {
+        ps.reload_manifest()?;
+        ps.log.push("hub", "project.changed", json!({}));
+    } else {
+        ps.invalidate_all();
+    }
     Ok(Json(json!({"written": rel})))
 }
 

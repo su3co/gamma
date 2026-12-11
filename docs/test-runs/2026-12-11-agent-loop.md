@@ -1,0 +1,38 @@
+# An agent changes a chip and simulates it again — 2026-12-11
+
+Linux x86_64, a release build of this revision, a hub with its own runtime,
+configuration, data and projects folders, no window. The client was a
+script that speaks MCP over standard input and output to `gamma mcp` and
+does what an agent would, in one session, with nothing but the tools.
+
+| Step | Result |
+|---|---|
+| `example_open {name: "mmi-splitter"}` | a copy in the projects folder, with its overview |
+| `view_show {view: "layout"}` | the layout as a PNG: one input taper, the multimode section, two output tapers |
+| `sim_run {sim: "through", preview: true, wait_s: 240}` | 3-D FDTD on the CPU, 1.7 million cells, 30 s |
+| `results {sim: "through"}` | −3.13 dB to each output and −38.9 dB reflected at 1550 nm; the monitors by name |
+| `view_render {view: "sparams"}`, `{view: "field"}` | the S-parameter plot; the field in the plane of the core, the light dividing in two |
+| `file_write` of `layout/mmi.py`, the multimode section from 5.5 to 9 um | written |
+| `build` | the layout and both simulation files again, 4 s |
+| `layout_summary` | the bounding box 3.5 um longer |
+| `sim_run`, `results` | −7.26 dB to each output and −19.3 dB reflected: the longer section is off its imaging length |
+| `checkpoint_create` | the change recorded in the project's history |
+
+Three things an agent ran into, and what gamma does now:
+
+- **`view_render {view: "field"}` without a monitor** was an error asking
+  for one. A run with a single monitor that records the view is now drawn
+  without being named; with several, the error names them
+  (`spectrum view needs monitor=<name>: one of m_o1, m_o2, m_o3`).
+- **A layout script that cannot import a Python package** (the system's
+  `python3` has no gdsfactory here) ended in a bare traceback. The error now
+  goes on to say which Python the project uses, how to install the package
+  there, and that `[python] interpreter` in `gamma.toml` names another.
+- **`file_write` of `gamma.toml` followed at once by `build`** built with the
+  project as it was before: the hub read the file back a quarter of a second
+  later, when its watcher saw the change. A project file written through the
+  hub is now read back before the answer, and one that would not be a
+  project is refused and not written.
+
+`node tests/ui/agent-show.mjs`: 38 checks, all pass (two new ones for the
+project file).

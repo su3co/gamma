@@ -305,7 +305,12 @@ impl ProjectState {
         let res = json!({"target": what, "script": script, "ok": out.status.success(), "seconds": t0.elapsed().as_secs_f64(), "stdout": tail(&out.stdout), "stderr": tail(&out.stderr)});
         self.log.push(actor, "build.done", res.clone());
         if !out.status.success() {
-            bail!("{script} failed ({}):\n{}", out.status, tail(&out.stderr));
+            bail!(
+                "{script} failed ({}):\n{}{}",
+                out.status,
+                tail(&out.stderr),
+                missing_module(&String::from_utf8_lossy(&out.stderr), &py)
+            );
         }
         Ok(res)
     }
@@ -899,6 +904,25 @@ pub fn diff_checkpoints(ps: &ProjectState, a: u32, b: Option<u32>) -> Result<Val
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_missing_python_package_is_named_with_what_to_do() {
+        let py = std::path::Path::new("/opt/env/bin/python");
+        let said = super::missing_module(
+            "Traceback (most recent call last):\n  File \"layout/mmi.py\", line 7, in <module>\n    import gdsfactory as gf\nModuleNotFoundError: No module named 'gdsfactory.pdk'\n",
+            py,
+        );
+        assert!(
+            said.contains("gdsfactory is not installed")
+                && said.contains("/opt/env/bin/python -m pip install gdsfactory")
+                && said.contains("[python] interpreter"),
+            "{said}"
+        );
+        assert_eq!(
+            super::missing_module("ValueError: width must be positive\n", py),
+            ""
+        );
+    }
+
     use super::*;
 
     #[test]
@@ -955,4 +979,21 @@ mod tests {
         assert!(script.contains("GDS = \"layout/wire.gds\""));
         assert!(!script.contains("{cell}") && !script.contains("{source}"));
     }
+}
+
+/// What to do about a script that stopped for a Python package it could not
+/// import: said after the traceback, for an agent as much as for a person.
+fn missing_module(stderr: &str, python: &std::path::Path) -> String {
+    let Some(at) = stderr.rfind("ModuleNotFoundError: No module named '") else {
+        return String::new();
+    };
+    let rest = &stderr[at + "ModuleNotFoundError: No module named '".len()..];
+    let module = rest.split(['\'', '.']).next().unwrap_or_default();
+    if module.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\n\n{module} is not installed for the Python of this project ({0}). Install it there (`{0} -m pip install {module}`), or name an interpreter that has it in gamma.toml: [python] interpreter = \"/path/to/python\".",
+        python.display()
+    )
 }
