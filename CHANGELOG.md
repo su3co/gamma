@@ -5,6 +5,12 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-12
+
+Connect an agent without a terminal: a dialog in the window gives gamma's
+tools to the agent harnesses and apps of your computer with one button, and
+`gamma connect` now also reaches the Claude desktop app, Cursor and VS Code.
+
 - *Connect an agent* in the window (start page, Settings, commands): the
   agent harnesses and apps of this computer, each with a button that gives
   it gamma's tools, and the entry for any other MCP client. No terminal is
