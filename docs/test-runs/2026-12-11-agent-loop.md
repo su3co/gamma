@@ -50,3 +50,28 @@ The bare `gamma-linux-x86_64-cuda` file from the release page has no examples
 beside it, so `examples_list` and `example_open` answer
 `bundled examples not found` there; projects work. The packages and the
 AppImage carry the examples.
+
+## Codex through gamma's tools (2026-12-12)
+
+One real Codex session, non-interactive, with gamma added for that run only
+(`-c mcp_servers.gamma.command=<gamma> -c mcp_servers.gamma.args=['mcp']`,
+the same server `gamma connect codex` adds) and the hub confined to a
+scratch folder through the server's `env`. The request: "Use the gamma
+tools: open the bundled example mmi-splitter, show me its layout, and say
+what the picture shows and how many ports it has."
+
+| Codex called | What came back |
+|---|---|
+| `projects_list` | the empty projects folder |
+| `example_open {name: "mmi-splitter"}` | a copy of the example, opened |
+| `view_show {view: "layout"}` | the layout as a picture (no window here: the hub ran with windows off, and the tool said so) |
+
+Its answer, right on every point: three optical ports; the input `o1` on the
+left widens into the rectangular multimode section, and two symmetric
+waveguides leave to `o2` above and `o3` below. It also said that gamma's
+window was off in this session. About a minute and three tool calls.
+
+Codex has no way to show a picture it received from a tool in a
+non-interactive run, so it wrote the picture to a file with its shell and
+linked the file in its answer. Nothing for gamma to change: in the desktop
+app `view_show` puts the view in the person's window.
