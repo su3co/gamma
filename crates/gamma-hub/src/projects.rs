@@ -902,6 +902,23 @@ pub fn diff_checkpoints(ps: &ProjectState, a: u32, b: Option<u32>) -> Result<Val
     )
 }
 
+/// What to do about a script that stopped for a Python package it could not
+/// import: said after the traceback, for an agent as much as for a person.
+fn missing_module(stderr: &str, python: &std::path::Path) -> String {
+    let Some(at) = stderr.rfind("ModuleNotFoundError: No module named '") else {
+        return String::new();
+    };
+    let rest = &stderr[at + "ModuleNotFoundError: No module named '".len()..];
+    let module = rest.split(['\'', '.']).next().unwrap_or_default();
+    if module.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\n\n{module} is not installed for the Python of this project ({0}). Install it there (`{0} -m pip install {module}`), or name an interpreter that has it in gamma.toml: [python] interpreter = \"/path/to/python\".",
+        python.display()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -979,21 +996,4 @@ mod tests {
         assert!(script.contains("GDS = \"layout/wire.gds\""));
         assert!(!script.contains("{cell}") && !script.contains("{source}"));
     }
-}
-
-/// What to do about a script that stopped for a Python package it could not
-/// import: said after the traceback, for an agent as much as for a person.
-fn missing_module(stderr: &str, python: &std::path::Path) -> String {
-    let Some(at) = stderr.rfind("ModuleNotFoundError: No module named '") else {
-        return String::new();
-    };
-    let rest = &stderr[at + "ModuleNotFoundError: No module named '".len()..];
-    let module = rest.split(['\'', '.']).next().unwrap_or_default();
-    if module.is_empty() {
-        return String::new();
-    }
-    format!(
-        "\n\n{module} is not installed for the Python of this project ({0}). Install it there (`{0} -m pip install {module}`), or name an interpreter that has it in gamma.toml: [python] interpreter = \"/path/to/python\".",
-        python.display()
-    )
 }
