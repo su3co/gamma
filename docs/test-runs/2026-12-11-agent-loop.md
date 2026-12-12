@@ -36,3 +36,17 @@ Three things an agent ran into, and what gamma does now:
 
 `node tests/ui/agent-show.mjs`: 38 checks, all pass (two new ones for the
 project file).
+
+## The released package (0.3.0)
+
+The same loop was run against the `.deb` the release workflow built, before
+the release was published: the package unpacked into a scratch folder (not
+installed), `usr/bin/gamma mcp` started from it, the hub confined to that
+folder. The example opened from the package's own `lib/gamma/examples`, the
+broken project file was refused, the layout was changed, built and simulated
+with the same numbers as above, and the field picture came back.
+
+The bare `gamma-linux-x86_64-cuda` file from the release page has no examples
+beside it, so `examples_list` and `example_open` answer
+`bundled examples not found` there; projects work. The packages and the
+AppImage carry the examples.
