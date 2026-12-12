@@ -11,6 +11,7 @@ pub mod agent;
 pub mod api;
 pub mod archive;
 pub mod config;
+pub mod connect;
 mod dft;
 pub mod discovery;
 pub mod events;

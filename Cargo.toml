@@ -42,7 +42,7 @@ lightsim-wgpu = { git = "https://github.com/su3co/lightsim", rev = "67c5507c5e83
 cuda-core = { git = "https://github.com/NVIDIA/cuda-rust.git", rev = "8046b9e9d696d5ea8e7c068d73061bf8b9b64f64" }
 num-complex = "0.4"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 toml = "0.8"
 toml_edit = "0.25"
 anyhow = "1"

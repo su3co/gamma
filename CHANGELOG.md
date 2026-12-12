@@ -5,6 +5,18 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+- *Connect an agent* in the window (start page, Settings, commands): the
+  agent harnesses and apps of this computer, each with a button that gives
+  it gamma's tools, and the entry for any other MCP client. No terminal is
+  needed.
+- `gamma connect` also connects the Claude desktop app (`claude-desktop`),
+  Cursor (`cursor`) and VS Code (`vscode`): gamma adds its entry to the
+  app's list of servers and leaves the rest of that file as it was.
+  `gamma connect` without a name says which harnesses already have gamma.
+  A gamma that runs from an AppImage connects none and says why (its
+  programs are at a new place each time it starts): the `.deb` and `.rpm`
+  packages do.
+
 ## [0.3.0] - 2026-12-11
 
 Any agent drives gamma: one command connects Claude Code, Codex, OpenCode

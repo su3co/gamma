@@ -302,12 +302,13 @@ enum Cmd {
         cmd: ProjectCmd,
     },
     /// Connect an agent or app on this computer to gamma, for every project: adds gamma's
-    /// MCP server to Claude Code, Codex, OpenCode or Gemini CLI, or says what to add to another
+    /// MCP server to Claude Code, the Claude desktop app, Codex, Cursor, VS Code, OpenCode
+    /// or Gemini CLI, or says what to add to another
     Connect {
-        /// claude, codex, opencode, gemini, or another name (shows what to add). Without
-        /// one: which of them are installed and how each connects
+        /// claude, claude-desktop, codex, cursor, vscode, opencode, gemini, or another name
+        /// (shows what to add). Without one: which of them are installed and how each connects
         harness: Option<String>,
-        /// Show the command instead of running it
+        /// Show the command, or the file it would change, instead of doing it
         #[arg(long)]
         print: bool,
         /// Take gamma out of the harness again
@@ -1751,60 +1752,10 @@ fn agent_setup(root: &Path, provider: &str) -> Result<()> {
     Ok(())
 }
 
-/// How each harness with a command for it takes an MCP server for every
-/// project: its program, the arguments that add `gamma mcp` and the ones that
-/// remove it.
-fn harness_commands(gamma: &str) -> Vec<(&'static str, &'static str, Vec<String>, Vec<String>)> {
-    let v = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-    vec![
-        (
-            "claude",
-            "Claude Code",
-            v(&["mcp", "add", "--scope", "user", "gamma", "--", gamma, "mcp"]),
-            v(&["mcp", "remove", "--scope", "user", "gamma"]),
-        ),
-        (
-            "codex",
-            "Codex",
-            v(&["mcp", "add", "gamma", "--", gamma, "mcp"]),
-            v(&["mcp", "remove", "gamma"]),
-        ),
-        (
-            "opencode",
-            "OpenCode",
-            v(&["mcp", "add", "--global", "gamma", "--", gamma, "mcp"]),
-            vec![],
-        ),
-        (
-            "gemini",
-            "Gemini CLI",
-            v(&["mcp", "add", "--scope", "user", "gamma", gamma, "mcp"]),
-            v(&["mcp", "remove", "--scope", "user", "gamma"]),
-        ),
-    ]
-}
-
-fn command_line(program: &str, args: &[String]) -> String {
-    std::iter::once(program)
-        .chain(args.iter().map(String::as_str))
-        .map(|a| {
-            if a.contains([' ', '"', '\\']) {
-                format!("\"{}\"", a.replace('\\', "\\\\").replace('"', "\\\""))
-            } else {
-                a.to_string()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 fn connect(harness: Option<&str>, print: bool, remove: bool, http: bool) -> Result<()> {
-    let exe = std::env::current_exe()?;
-    let gamma = exe.display().to_string();
-    let known = harness_commands(&gamma);
-    let entry = serde_json::to_string_pretty(
-        &json!({"mcpServers": {"gamma": {"command": gamma, "args": ["mcp"]}}}),
-    )?;
+    use gamma_hub::connect;
+    let gamma = std::env::current_exe()?;
+    let entry = serde_json::to_string_pretty(&connect::entry(&gamma))?;
     if http {
         let c = Client::connect("cli")?;
         println!(
@@ -1819,64 +1770,48 @@ fn connect(harness: Option<&str>, print: bool, remove: bool, http: bool) -> Resu
         );
         return Ok(());
     }
+    if let Some(why) = connect::moves(&gamma) {
+        bail!("{why}");
+    }
+    let at = connect::Places::of_this_user()?;
     let Some(name) = harness else {
         println!(
             "gamma serves its tools to any agent that speaks MCP. The agent starts `gamma mcp` \
              (which starts gamma's hub when none runs); nothing has to be open first.\n"
         );
-        for (program, title, add, _) in &known {
-            let found = gamma_hub::agent::which(program).is_some();
+        for t in connect::list(&gamma, &at) {
+            let state = match (t["connected"].as_bool(), t["installed"].as_bool()) {
+                (Some(true), _) => "has gamma's tools",
+                (_, Some(true)) => "installed",
+                _ => "not found",
+            };
             println!(
-                "  {title}: {}\n      gamma connect {program}    (runs: {})",
-                if found { "installed" } else { "not found" },
-                command_line(program, add)
+                "  {}: {state}\n      gamma connect {}    ({})",
+                t["name"].as_str().unwrap_or_default(),
+                t["id"].as_str().unwrap_or_default(),
+                t["does"].as_str().unwrap_or_default()
             );
         }
         println!(
-            "\nAnother agent or app (Cursor, VS Code, Claude Desktop, omp, Goose, ...): add this to its MCP servers\n\n{entry}\n\n\
+            "\nAnother agent or app (Windsurf, Zed, omp, Goose, ...): add this to its MCP servers\n\n{entry}\n\n\
              One that connects to an address: `gamma connect --http`.\n\
-             For one project only: `gamma agent setup` in its folder."
+             For one project only: `gamma agent setup` in its folder.\n\
+             In the gamma window: Settings, Connect an agent."
         );
         return Ok(());
     };
-    let Some((program, title, add, rm)) = known.iter().find(|k| k.0 == name) else {
-        println!(
-            "gamma has no command for {name}: add this to its MCP servers (a program on standard input and output)\n\n{entry}"
-        );
-        return Ok(());
-    };
-    let args = if remove { rm } else { add };
-    if args.is_empty() {
-        bail!(
-            "{title} has no command to remove a server: take `gamma` out of its configuration file"
-        );
-    }
     if print {
-        println!("{}", command_line(program, args));
+        match connect::plan(name, &gamma, &at, remove)? {
+            Some(what) => println!("{what}"),
+            None => println!("{entry}"),
+        }
         return Ok(());
     }
-    let Some(path) = gamma_hub::agent::which(program) else {
-        bail!(
-            "{title} (`{program}`) is not on PATH; once it is installed: {}",
-            command_line(program, args)
-        );
-    };
-    let run = |args: &[String]| gamma_core::process::command(&path).args(args).status();
-    let mut status = run(args)?;
-    if !status.success() && !remove && !rm.is_empty() {
-        // already there from an earlier version or another folder: replace it
-        let _ = run(rm);
-        status = run(args)?;
-    }
-    if !status.success() {
-        bail!("`{}` failed", command_line(program, args));
-    }
-    if remove {
-        println!("gamma is no longer among {title}'s MCP servers");
-    } else {
-        println!(
-            "{title} now has gamma's tools in every project: ask it to open a gamma project or example and show it to you"
-        );
+    match connect::connect(name, &gamma, &at, remove)? {
+        Some(said) => println!("{said}"),
+        None => println!(
+            "gamma has no command for {name}: add this to its MCP servers (a program on standard input and output)\n\n{entry}"
+        ),
     }
     Ok(())
 }

@@ -10,26 +10,46 @@ changes the design, runs simulations and reads the results.
 
 ## Connecting an agent
 
-**An agent on this computer, for every project.** One command adds gamma to
-the harness, in its own configuration:
+**An agent on this computer, for every project.** In gamma's window,
+*Connect an agent* (on the start page, in Settings and among the commands)
+lists the harnesses and apps of this computer with a *Connect* button each.
+From a terminal it is one command:
 
 ```
-gamma connect claude      # Claude Code
-gamma connect codex       # Codex
-gamma connect opencode    # OpenCode
-gamma connect gemini      # Gemini CLI
-gamma connect             # which are installed, and what to add to any other
+gamma connect claude          # Claude Code
+gamma connect claude-desktop  # the Claude desktop app
+gamma connect codex           # Codex
+gamma connect cursor          # Cursor
+gamma connect vscode          # VS Code
+gamma connect opencode        # OpenCode
+gamma connect gemini          # Gemini CLI
+gamma connect                 # which are installed, which have gamma, and what to add to any other
 ```
 
-The harness then starts `gamma mcp` when it needs it, and `gamma mcp` starts
-gamma's hub when none runs: nothing has to be open first. Ask the agent for
+Everything stays on your computer: the harness starts `gamma mcp` when it
+needs it, and `gamma mcp` starts gamma's hub when none runs, so nothing has
+to be open first and nothing is served to the network. Ask the agent for
 what you want ("open the MMI splitter example in gamma and show me its
 layout", "run the preview and show me the field"): it finds the project with
 `projects_list` and `project_open`, and `view_show` brings your gamma window
-to what it shows. `--print` shows the command `gamma connect` would run and
-`--remove` takes gamma out again. For any other harness or app (Cursor,
-VS Code, Claude Desktop, omp, Goose, ...), add a server that runs the program
-`gamma` with the argument `mcp`; `gamma connect` prints the entry.
+to what it shows.
+
+Claude Code, Codex, OpenCode and Gemini CLI have a command that adds a
+server, and gamma runs it. The Claude desktop app, Cursor and VS Code read
+their servers from a file (`claude_desktop_config.json`, `~/.cursor/mcp.json`,
+VS Code's user `mcp.json`): gamma adds its entry there and leaves the rest
+of the file as it was; the app has gamma's tools the next time it starts. A
+file gamma cannot read as plain JSON (one with comments) is left alone, with
+the entry to add by hand. `--print` shows the command or the file instead of
+doing it, and `--remove` takes gamma out again. For any other harness or app
+(Windsurf, Zed, omp, Goose, ...), add a server that runs the program `gamma`
+with the argument `mcp`; `gamma connect` and the dialog give the entry. A
+gamma served to other devices (`--public-host`) connects nothing: it does
+not change the settings of the computer it runs on for whoever reaches it.
+Neither does a gamma that runs from an AppImage: the programs inside one are
+at a new place each time it starts, so a harness could not find gamma later.
+Install the `.deb` or `.rpm` package to connect agents on Linux, or run the
+harness in gamma's terminal.
 
 **An app that connects to an address.** The hub serves the same tools over
 HTTP (MCP's Streamable HTTP transport) at `/mcp`, behind its token:

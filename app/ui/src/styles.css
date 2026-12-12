@@ -241,6 +241,14 @@ table.data tr[data-click]:hover td { background: var(--ground-2); }
 .modal .choice { display: grid; gap: 3px; text-align: left; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 4px; background: var(--ground-2); cursor: pointer; font: inherit; color: inherit; }
 .modal .choice:hover, .modal .choice:focus-visible { border-color: var(--accent); }
 .modal .choice.accent b { color: var(--accent); }
+.connect-row { display: flex; gap: 14px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: 14px; }
+.connect-row .name { flex: 1; font-weight: 700; }
+.connect-row button:disabled { opacity: .45; cursor: default; }
+.connect-row .ok-text { color: var(--ok); }
+.connect-said { min-height: 1.4em; margin: 10px 0 0; }
+.connect-other { margin-top: 10px; font-size: 13px; }
+.connect-other summary { cursor: pointer; }
+.connect-other pre { background: var(--ground-2); border: 1px solid var(--rule); border-radius: var(--radius); padding: 8px 10px; overflow: auto; margin: 6px 0; }
 
 canvas.fill[aria-label="Layout view"], canvas.fill[aria-label="3-D view"] { touch-action: none; }
 .touch-hint { display: none; }

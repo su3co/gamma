@@ -479,7 +479,7 @@ gamma project inspect <FILE>
 
 ### `gamma connect`
 
-Connect an agent or app on this computer to gamma, for every project: adds gamma's MCP server to Claude Code, Codex, OpenCode or Gemini CLI, or says what to add to another
+Connect an agent or app on this computer to gamma, for every project: adds gamma's MCP server to Claude Code, the Claude desktop app, Codex, Cursor, VS Code, OpenCode or Gemini CLI, or says what to add to another
 
 ```text
 gamma connect [<HARNESS>] [OPTIONS]
@@ -487,8 +487,8 @@ gamma connect [<HARNESS>] [OPTIONS]
 
 | Argument | Meaning |
 |---|---|
-| `<HARNESS>` | claude, codex, opencode, gemini, or another name (shows what to add). Without one: which of them are installed and how each connects |
-| `--print` | Show the command instead of running it |
+| `<HARNESS>` | claude, claude-desktop, codex, cursor, vscode, opencode, gemini, or another name (shows what to add). Without one: which of them are installed and how each connects |
+| `--print` | Show the command, or the file it would change, instead of doing it |
 | `--remove` | Take gamma out of the harness again |
 | `--http` | The address and token of the running hub's MCP endpoint, for apps that connect to an address instead of starting a program |
 

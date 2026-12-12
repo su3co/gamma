@@ -259,9 +259,14 @@ it.
 
 ## Agents
 
+gamma runs its own MCP server on your computer, and any agent you already
+use connects to it. In the app: *Connect an agent* on the start page lists
+the ones installed, with a button each. From a terminal:
+
 ```bash
 gamma connect claude          # Claude Code gets gamma's tools in every project
-gamma connect codex           # Codex; also opencode, gemini
+gamma connect claude-desktop  # the Claude desktop app
+gamma connect codex           # Codex; also cursor, vscode, opencode, gemini
 gamma connect                 # what is installed, and the entry for any other MCP client
 ```
 

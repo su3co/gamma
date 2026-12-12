@@ -4,6 +4,7 @@
 import { inTauri } from "./lib/api";
 import { store } from "./lib/store";
 import { el, toast } from "./lib/util";
+import { openConnect } from "./connect";
 
 async function tauri<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   const { invoke } = await import("@tauri-apps/api/core");
@@ -129,6 +130,8 @@ export async function openSettings(hubInfo: any) {
     rlist,
     el("div", { class: "remote-fields" }, rname, rssh, rlaunch,
       el("button", { class: "link accent", onclick: async () => { try { await store.hub.post("/api/remotes", { name: rname.value, ssh: rssh.value, launcher: rlaunch.value || null }); renderRemotes(await store.hub.get("/api/remotes")); rname.value = rssh.value = rlaunch.value = ""; } catch (e: any) { toast(e.message, "err"); } } }, "Add host")),
+    el("h2", { style: { fontSize: "16px", marginTop: "18px" } }, "Agents"),
+    el("div", { class: "row" }, el("span", {}, "MCP"), el("div", {}, el("button", { class: "link accent", onclick: () => { close(); openConnect(); } }, "Connect an agent"))),
     el("h2", { style: { fontSize: "16px", marginTop: "18px" } }, "About"),
     el("p", { class: "small mono muted" }, `gamma ${info.version} · lightsim ${String(info.lightsim).slice(0, 10)} · ${info.platform} · ${info.precision}${info.cuda ? " · CUDA" : ""}${info.portable_gpu ? " · Vulkan and Metal" : ""}`),
     el("p", { class: "small serif muted" }, "gamma sends nothing anywhere except update checks, which you can turn off above."),

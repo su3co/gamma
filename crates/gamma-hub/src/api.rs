@@ -152,6 +152,11 @@ pub fn router_with(hub: Hub, extra: Router<Hub>) -> Router {
         )
         .route("/api/p/{id}/terminals/{tid}/ws", get(terminal_ws))
         .route("/api/p/{id}/show", post(show_post))
+        .route("/api/connect", get(connect_list))
+        .route(
+            "/api/connect/{harness}",
+            post(connect_add).delete(connect_remove),
+        )
         .route("/api/hub", get(hub_info))
         .route("/api/open", post(open))
         .route("/api/examples", get(examples_list))
@@ -312,6 +317,47 @@ async fn terminals(State(hub): State<Hub>, Path(id): Path<String>) -> R<Json<Val
         "terminals": hub.terminals.list(&id),
         "harnesses": harnesses,
     })))
+}
+
+/// The agent harnesses and apps gamma connects on this computer, whether
+/// each is installed and has gamma's tools, and the entry any other MCP
+/// client adds to its servers.
+async fn connect_list(State(hub): State<Hub>) -> R<Json<Value>> {
+    let why = crate::connect::unavailable(&hub);
+    blocking(move || {
+        let at = crate::connect::Places::of_this_user()?;
+        Ok(Json(json!({
+            "available": why.is_none(),
+            "reason": why,
+            "targets": if why.is_none() { crate::connect::list(&hub.worker, &at) } else { vec![] },
+            "entry": serde_json::to_string_pretty(&crate::connect::entry(&hub.worker))?,
+        })))
+    })
+    .await
+}
+
+async fn connect_change(hub: Hub, harness: String, remove: bool) -> R<Json<Value>> {
+    if let Some(why) = crate::connect::unavailable(&hub) {
+        return Err(ApiError(StatusCode::FORBIDDEN, why.into()));
+    }
+    blocking(move || {
+        let at = crate::connect::Places::of_this_user()?;
+        let said = crate::connect::connect(&harness, &hub.worker, &at, remove)?
+            .ok_or_else(|| anyhow::anyhow!("gamma has no way to connect {harness} by name"))?;
+        Ok(Json(json!({
+            "message": said,
+            "targets": crate::connect::list(&hub.worker, &at),
+        })))
+    })
+    .await
+}
+
+async fn connect_add(State(hub): State<Hub>, Path(harness): Path<String>) -> R<Json<Value>> {
+    connect_change(hub, harness, false).await
+}
+
+async fn connect_remove(State(hub): State<Hub>, Path(harness): Path<String>) -> R<Json<Value>> {
+    connect_change(hub, harness, true).await
 }
 
 #[derive(Deserialize)]

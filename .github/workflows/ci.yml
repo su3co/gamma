@@ -75,6 +75,7 @@ jobs:
         run: npx playwright-core install --with-deps chromium
       - run: node tests/ui/smoke.mjs target/ui-smoke
       - run: node tests/ui/agent-show.mjs target/ui-smoke/agent-show
+      - run: node tests/ui/connect.mjs target/ui-smoke/connect
       - uses: actions/upload-artifact@v4
         if: always()
         with:

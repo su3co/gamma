@@ -20,6 +20,7 @@ import { Tree } from "./panels/tree";
 import { Inspector } from "./panels/inspector";
 import { AgentPanel } from "./panels/agent";
 import { TerminalDock } from "./panels/terminal";
+import { openConnect } from "./connect";
 import { openSettings, startupUpdateCheck, markHealthy } from "./settings";
 
 const TABS: [Tab, string][] = [["layout", "Layout"], ["3d", "3-D"], ["setup", "Set-up"], ["run", "Run"], ["results", "Results"], ["circuit", "Circuit"], ["studies", "Studies"], ["films", "Films"], ["pdks", "PDKs"], ["history", "History"], ["notes", "Notes"]];
@@ -175,7 +176,8 @@ function startScreen(info: any) {
     el("h2", { style: { fontSize: "44px" } }, "gamma"),
     el("div", { class: "project-folder", style: { margin: "22px 0 10px", display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" } }, path,
       el("button", { class: "link accent", onclick: () => open(path.value) }, "Open"), el("button", { class: "link", onclick: create }, "Create project here")),
-    el("div", { style: { margin: "4px 0 10px" } }, importButton((pr) => openProject(pr, info))),
+    el("div", { style: { margin: "4px 0 10px", display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" } }, importButton((pr) => openProject(pr, info)),
+      el("button", { class: "link", title: "Give Claude, Codex or another agent on this computer gamma's tools", onclick: () => openConnect() }, "Connect an agent")),
     projectList(info, open),
     examples,
     otherRecent.length ? el("div", {}, el("p", { class: "muted small", style: { margin: "18px 0 6px" } }, "Recent"), ...otherRecent.map((r: string) => el("div", {}, el("button", { class: "link mono", onclick: () => open(r) }, r)))) : null));
@@ -339,6 +341,7 @@ function palette() {
     ["Toggle theme", "", () => store.setTheme(store.theme === "dark" ? "light" : "dark")],
     ["Ask the agent", "/", () => store.emit("focus-agent")],
     ["Terminal", "Ctrl-`", () => store.emit("toggle-terminal")],
+    ["Connect an agent", "", () => openConnect()],
     ["Clear selection", "Esc", () => store.select(null)],
     ["Settings", "", () => openSettings(null)],
     ["Open another project", "", switchProject],
