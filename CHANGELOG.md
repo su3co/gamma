@@ -5,6 +5,14 @@ section is copied into the update feed and the release notes.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
+Any agent drives gamma: one command connects Claude Code, Codex, OpenCode
+or Gemini CLI (and any other MCP client by its settings), the agent opens
+projects by name, changes and simulates them, gets the pictures, and your
+window shows what it does. A terminal in the window runs your shell, or a
+harness, in the project folder.
+
 - Any agent connects to gamma with one command: `gamma connect claude`
   (also `codex`, `opencode`, `gemini`; `gamma connect` prints the entry for
   any other MCP client) adds gamma's tools to the harness for every

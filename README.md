@@ -2,7 +2,7 @@
 
 [![docs](https://img.shields.io/badge/docs-developer.su3labs.com-blue)](https://developer.su3labs.com/gamma)
 [![license: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/su3co/gamma/blob/main/LICENSE)
-[![version 0.2.1](https://img.shields.io/badge/version-0.2.1-orange)](https://github.com/su3co/gamma/releases/latest)
+[![version 0.3.0](https://img.shields.io/badge/version-0.3.0-orange)](https://github.com/su3co/gamma/releases/latest)
 [![CI](https://github.com/su3co/gamma/actions/workflows/ci.yml/badge.svg)](https://github.com/su3co/gamma/actions/workflows/ci.yml)
 
 **An open-source workspace for designing, simulating and testing photonic
@@ -82,7 +82,7 @@ it, or open Chat to talk with the agent about the project.
 
 ## Status
 
-Early: version 0.2.1. Download it from the
+Early: version 0.3.0. Download it from the
 [latest release](https://github.com/su3co/gamma/releases/latest): macOS
 (Apple silicon, signed and notarised), Linux (AppImage, `.deb`, `.rpm`;
 x86_64 and aarch64) and Windows (x86_64; the installer is not code-signed
